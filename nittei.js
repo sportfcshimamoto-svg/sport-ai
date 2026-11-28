@@ -1,7 +1,7 @@
 // SPORT AI事務局：日程タブ
 // 日にちを選んで「いつものセット」を押す → Googleカレンダー（SPORTの活動予定）に、いつもの件名・終日・学年の色で入る。
 // Googleの側：gas/nittei/Code.gs。この端末に残すのは、合言葉（「覚えておく」のとき）だけ。
-import { api, apiUrl, GRADES, COLOR_CSS, PLACES, normPlace, parseTitle, titleOf, colorOf, gradeLabel, splitItems, withSundayKids, withU15, shortSlotItems, guessPreset, isShortYodoiko, dayInfo, cupOf, cupTimes, dropBusy, fitsItems, planTM, matchCounts, matchDays, tmSlotsOf, TM_GRADES, coachLineText, monthMatches, lineUrl, ymd, parseYmd, mdw, pad } from './lib/nittei.js';
+import { api, apiUrl, GRADES, COLOR_CSS, PLACES, normPlace, parseTitle, titleOf, colorOf, gradeLabel, splitItems, withSundayKids, withU15, isKidsTitle, shortSlotItems, guessPreset, isShortYodoiko, dayInfo, cupOf, cupTimes, dropBusy, fitsItems, planTM, matchCounts, matchDays, tmSlotsOf, TM_GRADES, coachLineText, monthMatches, lineUrl, ymd, parseYmd, mdw, pad } from './lib/nittei.js';
 import { timeField } from './lib/time-input.js';
 import { TM_GRADES as TM_RULES, tmGradeFromYear, PLAYERS, playersText } from './lib/tm.js';
 import { teamField, bindPickers, rememberTeam } from './lib/team-memory.js';
@@ -172,8 +172,12 @@ export function renderNittei(host, ui) {
     // スポルト杯：1年の杯の日と、学年のわからない杯の日
     (S.info?.cups || []).forEach((c) => { if (!c.grade || String(c.grade) === '1') ones.add(c.date); });
     allEvents().forEach((e) => { const c = cupOf(e.title); if (c && !c.grades.length) daysOfEv(e).forEach((d) => ones.add(d)); });
+    // カレンダーにKIDsがもう入っている日曜は、そのまま（土曜に移さない。2026年11月28日 12/27で本人）
+    const kidsIn = new Set(allEvents().filter((e) => isKidsTitle(e.title)).flatMap(daysOfEv));
+    kidsIn.forEach((d) => out.delete(d));
     const satSlots = S.slots ? new Set(S.slots.map((s) => s.date)) : null;
     for (const date of ones) {
+      if (kidsIn.has(date)) continue;
       const d = parseYmd(date);
       if (!d || d.getDay() !== 0) continue;
       const sat = new Date(d); sat.setDate(d.getDate() - 1);
