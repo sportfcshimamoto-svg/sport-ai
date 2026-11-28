@@ -571,14 +571,31 @@ async function loadSecretary(list) {
           <b>${esc(n.title)}</b>
           <p>${esc(n.body)}</p>
         </div>
-        ${n.button ? `<button class="btn btn-main cs-done" data-id="${esc(n.id)}">${esc(n.button)}</button>` : ''}
+        ${String(n.id).startsWith('tm?') ? `<button class="btn btn-main cs-tm" data-id="${esc(n.id)}">TMタブで見る</button>` : ''}
+        ${n.button ? `<button class="btn ${String(n.id).startsWith('tm?') ? 'btn-sub' : 'btn-main'} cs-done" data-id="${esc(n.id)}">${esc(n.button)}</button>` : ''}
       </div>`).join('')}</div>`
       : '<p class="cs-none">いま、やることはありません。</p>'}`;
+  // TMのタイムスケジュール：お知らせの id（「tm?d=…&g=…&vs=…」）の中身を TMタブに入れてひらく（2026年11月28日 本人「確認作業だけをわたしが」）
+  box.querySelectorAll('.cs-tm').forEach((b) => b.addEventListener('click', async () => {
+    try {
+      const { tmFromMatch } = await import('./lib/tm.js');
+      const q = new URLSearchParams(b.dataset.id.slice(3));
+      const KEY = 'sport-ai:tm:v1';
+      let old = {};
+      try { old = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { /* なし */ }
+      const t = tmFromMatch({ date: q.get('d'), grade: q.get('g'), vs: q.get('vs'), open: q.get('a'), close: q.get('b'), start: q.get('s'), place: q.get('p'), players: q.get('n'), holiday: q.get('h') === '1' }, old);
+      localStorage.setItem(KEY, JSON.stringify(t));
+      showTab('tm');
+      toast('AI社員が入れました。中身を確かめて、いちばん下の「ダウンロード」でPDFにしてください');
+    } catch (err) {
+      toast('ひらけませんでした：' + err.message);
+    }
+  }));
   box.querySelectorAll('.cs-done').forEach((b) => b.addEventListener('click', async () => {
     b.disabled = true;
     try {
       const out = await api.instaApi({ action: 'noticeDone', id: b.dataset.id });
-      toast('おつかれさまです。予定表に「済」と書いておきます');
+      toast(String(b.dataset.id).startsWith('tm?') ? 'おつかれさまです' : 'おつかれさまです。予定表に「済」と書いておきます');
       loadSecretary(out.notices || []);
     } catch (err) {
       b.disabled = false;

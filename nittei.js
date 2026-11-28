@@ -3,6 +3,7 @@
 // Googleの側：gas/nittei/Code.gs。この端末に残すのは、合言葉（「覚えておく」のとき）だけ。
 import { api, apiUrl, GRADES, COLOR_CSS, PLACES, normPlace, parseTitle, titleOf, colorOf, gradeLabel, splitItems, withSundayKids, withU15, shortSlotItems, guessPreset, isShortYodoiko, dayInfo, cupOf, cupTimes, dropBusy, fitsItems, planTM, matchCounts, matchDays, tmSlotsOf, TM_GRADES, coachLineText, monthMatches, lineUrl, ymd, parseYmd, mdw, pad } from './lib/nittei.js';
 import { timeField } from './lib/time-input.js';
+import { TM_GRADES as TM_RULES, tmGradeFromYear, PLAYERS, playersText } from './lib/tm.js';
 import { teamField, bindPickers, rememberTeam } from './lib/team-memory.js';
 
 const KEY = 'sport-ai:nittei:v1';
@@ -23,14 +24,24 @@ function nextWeekend() {
   return ymd(d);
 }
 const monthOf = (s) => String(s).slice(0, 7);
-const emptyForm = () => ({ place: PLACES[0], other: '', grades: [], start: '9:00', end: '10:45', kind: '', note: '', vs: '' });
+const emptyForm = () => ({ place: PLACES[0], other: '', grades: [], start: '9:00', end: '10:45', kind: '', note: '', vs: '', players: '' });
 /** 種類（2026年11月23日 本人：TMとカップ戦を選べるように） */
 const KINDS = [{ id: '', label: '練習' }, { id: 'TM', label: 'TM' }, { id: 'カップ戦', label: 'カップ戦' }];
 /**
  * 件名の学年のあとに入れる言葉：種類＋メモ＋対戦相手（同じ日 本人「TMでもカップ戦でも対戦相手を」）
  * →「4年 TM 高槻如是FC 9:00-12:00 …」「4年 カップ戦 高槻如是FC 9:00-15:00 …」。種類なしで相手だけ入れたときは「TM」
  */
-const formNote = (f) => [f.kind || (f.vs.trim() && !f.note.trim() ? 'TM' : ''), f.note.trim(), f.vs.trim()].filter(Boolean).join(' ');
+/**
+ * TMの人数（2026年11月28日 本人「コーチが手入力するときも、必要な項目をプルダウンで選べるように」）
+ * 件名に「８人制」のように入れる → AI社員がそれを読んで、TMのタイムスケジュールを作る。
+ * players が空なら学年のいつもの人数（U7＝５・U8＝６・ほか８。lib/tm.js の TM_GRADES）。'none' なら書かない
+ */
+const tmPlayersDefault = (grades) => {
+  const g = tmGradeFromYear((grades || []).filter((x) => /^[1-6]$/.test(x)).sort()[0]);
+  return g ? TM_RULES.find((r) => r.id === g)?.players || '' : '';
+};
+const tmPlayers = (f) => (f.kind !== 'TM' || f.players === 'none' ? '' : f.players || tmPlayersDefault(f.grades));
+const formNote = (f) => [f.kind || (f.vs.trim() && !f.note.trim() ? 'TM' : ''), f.note.trim(), f.vs.trim(), playersText(tmPlayers(f))].filter(Boolean).join(' ');
 
 export function renderNittei(host, ui) {
   host.innerHTML = '<div class="nt"></div>';
@@ -461,6 +472,10 @@ export function renderNittei(host, ui) {
       <label>種類</label>
       <div class="nt-kinds">${KINDS.map((k) => `<button class="nt-kind ${f.kind === k.id ? 'on' : ''}" data-act="kind" data-k="${esc(k.id)}">${esc(k.label)}</button>`).join('')}</div>
       ${f.kind ? `<label>対戦相手 <small>（▼ 選ぶ にないときは、欄に書いてください）</small></label>${teamField('id="nt-vs" maxlength="40"', f.vs, '例：高槻如是FC')}` : ''}
+      ${f.kind === 'TM' ? `<label>人数 <small>（TMのタイムスケジュールに書きます）</small></label><select id="nt-players">
+        <option value="" ${!f.players ? 'selected' : ''}>学年のいつもの人数${tmPlayersDefault(f.grades) ? `（${playersText(tmPlayersDefault(f.grades))}）` : ''}</option>
+        ${PLAYERS.map((n) => `<option value="${n}" ${String(f.players) === String(n) ? 'selected' : ''}>${playersText(n)}</option>`).join('')}
+        <option value="none" ${f.players === 'none' ? 'selected' : ''}>書かない</option></select>` : ''}
       <div class="grid">
         <div><label>はじまり</label><input id="nt-start" value="${esc(f.start)}"></div>
         <div><label>おわり</label><input id="nt-end" value="${esc(f.end)}"></div>
@@ -633,7 +648,7 @@ export function renderNittei(host, ui) {
       const g = b.dataset.g, list = S.form.grades;
       S.form.grades = list.includes(g) ? list.filter((x) => x !== g) : [...list, g];
       b.classList.toggle('on');
-      paintPreview();
+      if (S.form.kind === 'TM') draw(); else paintPreview();   // TMの人数の「いつもの人数」が学年で変わる
     }
     else if (a === 'addOne') addOne();
     else if (a === 'undraft') { S.draft.splice(i, 1); draw(); }
@@ -698,6 +713,7 @@ export function renderNittei(host, ui) {
       $('.nt-date b').textContent = mdw(S.date);
       if (monthOf(S.date) !== S.month) { S.month = monthOf(S.date); loadMonth(); }
     } else if (t.id === 'nt-place') { S.form.place = t.value; draw(); }
+    else if (t.id === 'nt-players') { S.form.players = t.value; paintPreview(); }
     else if (t.id === 'nt-vs') rememberTeam(t.value, undefined, { use: true });
   });
   function paintPreview() {
