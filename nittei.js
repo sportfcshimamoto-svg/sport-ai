@@ -2,6 +2,7 @@
 // 日にちを選んで「いつものセット」を押す → Googleカレンダー（SPORTの活動予定）に、いつもの件名・終日・学年の色で入る。
 // Googleの側：gas/nittei/Code.gs。この端末に残すのは、合言葉（「覚えておく」のとき）だけ。
 import { api, apiUrl, GRADES, COLOR_CSS, PLACES, normPlace, parseTitle, titleOf, colorOf, gradeLabel, splitItems, withSundayKids, withU15, isKidsTitle, shortSlotItems, guessPreset, isShortYodoiko, dayInfo, cupOf, cupTimes, dropBusy, fitsItems, planTM, matchCounts, matchDays, tmSlotsOf, TM_GRADES, coachLineText, monthMatches, lineUrl, ymd, parseYmd, mdw, pad } from './lib/nittei.js';
+import { makePlanner, slotKey } from './lib/nittei-plan.js';
 import { timeField } from './lib/time-input.js';
 import { TM_GRADES as TM_RULES, tmGradeFromYear, PLAYERS, playersText } from './lib/tm.js';
 import { teamField, bindPickers, rememberTeam } from './lib/team-memory.js';
@@ -110,103 +111,16 @@ export function renderNittei(host, ui) {
     });
     S.draft.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   }
-  const presetItems = (p) => p.items.map((it) => ({ ...it, place: normPlace(it.place || p.place) }));
-  /** その日にそのセットで入る予定（日曜は KIDs 9:00-10:00 も。KIDs・U15 は1件ずつ） */
-  /** その日にもう入っている予定の件名（入れるカレンダー＋テストのあいだは本物のカレンダーも） */
-  // 何日もつづく予定（「5年大会」12/5〜12/6 など）は、毎日に数える（2026年11月23日）。end はGoogleの側が返す最後の日
-  const covers = (e, date) => e.date <= date && date <= (e.end || e.date);
-  const allEvents = () => [...(S.events || []), ...(S.live || [])];
-  const titlesOn = (date) => allEvents().filter((e) => covers(e, date)).map((e) => e.title);
-  /** その予定が入っている日の一覧 */
-  const daysOfEv = (e) => { const out = []; for (let d = parseYmd(e.date); d && ymd(d) <= (e.end || e.date) && out.length < 31; d.setDate(d.getDate() + 1)) out.push(ymd(d)); return out; };
-  const cupsOn = (date) => (S.info?.cups || []).filter((c) => c.date === date);
-  /** その日の練習を変えること：抜く学年（スポルト杯・カップ戦・TMなど）とスポルト杯の時間（2026年11月23日 本人） */
-  const dayOf = (date) => dayInfo(titlesOn(date), cupsOn(date));
-  /**
-   * その日にそのセットで入る予定。日曜は KIDs 9:00-10:00 も。スポルト杯の日は時間を変える。
-   * スポルト杯・TMなどがもう入っている学年は抜く。KIDs・U15 は1件ずつ
-   */
-  function itemsFor(p, date, slot) {
-    const day = dayOf(date);
-    // 割り振ったTM（2026年11月23日 本人）。その学年は練習から抜く
-    const tm = slot ? (tmPlan().get(slotKey(slot)) || []) : [];
-    const busy = new Set([...day.busy, ...tm.map((x) => x.grade)]);
-    // U15 は 4,5年と同じ時間（一小は入れない）。KIDs は日曜に、ほかの学年のはじめの1時間（2026年11月23日 本人）
-    let items = withSundayKids(withU15(shortSlotItems(presetItems(p), slot)), date, slot, kidsMoveDays());
-    if (day.cup) items = cupTimes(items, day.cup);
-    const tmItems = tm.map((x) => ({ grades: [x.grade], start: x.start, end: x.end, place: normPlace(slot.place), tmPlan: true }));
-    return splitItems([...dropBusy(items, busy), ...tmItems]);
-  }
-  /**
-   * TMの割り振り（その月の取れた枠ぜんぶ）。1か月で試合の回数がそろうように、同じなら上の学年。
-   * 手でプルダウンを変えたところ（S.tmPick）はそのまま
-   */
-  function tmPlan() {
-    if (!S.slots || !S.info) return new Map();
-    const evs = allEvents();
-    return planTM(S.slots, {
-      titlesOn, keyOf: slotKey, picks: S.tmPick,
-      isCup: (d) => cupDays().has(d),
-      counts: matchCounts(evs, S.month),
-      days: matchDays(evs, true),
-    });
-  }
-  /**
-   * KIDsを日曜から前の土曜に移す日（2026年11月23日 本人「KIDsは、できる限り1年生といっしょに練習したい」）
-   * - 1年生がTM・大会・カップ戦・スポルト杯などの日曜（土曜も1年の試合なら移さない）。ほかの学年のスポルト杯の日曜は移さない（練習の時間に合わせる）
-   * - ピンクの枠がない日曜
-   */
-  function kidsMoveDays() {
-    const out = new Set();
-    if (S.slots) {
-      const has = new Set(S.slots.map((s) => s.date));
-      const [y, m] = S.month.split('-').map(Number);
-      for (let d = new Date(y, m - 1, 1); d.getMonth() === m - 1; d.setDate(d.getDate() + 1)) {
-        if (d.getDay() === 0 && !has.has(ymd(d))) out.add(ymd(d));
-      }
-    }
-    // 1年生がTM・大会など（カレンダーにあるものと、TMの割り振り）の日曜は、KIDsを前の土曜に。
-    // ただし、その土曜にも1年生の試合があれば日曜のまま。土曜にピンクの枠がないときも日曜のまま（2026年11月23日 本人）
-    const ones = new Set(matchDays(allEvents())['1']);
-    for (const [k, list] of tmPlan()) if (list.some((x) => x.grade === '1')) ones.add(k.split('|')[0]);
-    // スポルト杯：1年の杯の日と、学年のわからない杯の日
-    (S.info?.cups || []).forEach((c) => { if (!c.grade || String(c.grade) === '1') ones.add(c.date); });
-    allEvents().forEach((e) => { const c = cupOf(e.title); if (c && !c.grades.length) daysOfEv(e).forEach((d) => ones.add(d)); });
-    // カレンダーにKIDsがもう入っている日曜は、そのまま（土曜に移さない。2026年11月28日 12/27で本人）
-    const kidsIn = new Set(allEvents().filter((e) => isKidsTitle(e.title)).flatMap(daysOfEv));
-    kidsIn.forEach((d) => out.delete(d));
-    const satSlots = S.slots ? new Set(S.slots.map((s) => s.date)) : null;
-    for (const date of ones) {
-      if (kidsIn.has(date)) continue;
-      const d = parseYmd(date);
-      if (!d || d.getDay() !== 0) continue;
-      const sat = new Date(d); sat.setDate(d.getDate() - 1);
-      if (!ones.has(ymd(sat)) && (!satSlots || satSlots.has(ymd(sat)))) out.add(date);
-    }
-    return out;
-  }
-  /** スポルトカップの日（アプリの「スポルトカップ」で入れた日と、カレンダーに「SPORT杯」がある日） */
-  const cupDays = () => new Set([...(S.info?.cups || []).map((c) => c.date), ...allEvents().filter((e) => cupOf(e.title)).flatMap(daysOfEv)]);
-  /** その枠に、セットの予定が時間どおりに入るか */
-  function fitsFor(s, p) {
-    if (!p) return false;
-    const items = itemsFor(p, s.date, s);
-    if (!items.length) return false;
-    if (isShortYodoiko(s) && !dayOf(s.date).cup) return true;   // 2時間枠は、時間をそろえて入れる（shortSlotItems）
-    return fitsItems(s, items);
-  }
+  // その日に入れる予定の決まりは lib/nittei-plan.js（AI社員と同じもの。2026年11月28日）
+  const P = makePlanner({ events: () => S.events, live: () => S.live, slots: () => S.slots, info: () => S.info, month: () => S.month, tmPick: () => S.tmPick });
+  const { allEvents, titlesOn, dayOf, tmPlan, presetItems } = P;
+  const itemsFor = (p, date, slot) => P.itemsFor(p, date, slot);
+  const fitsFor = (s, p) => P.fitsFor(s, p);
 
   // ----- スプレッドシートで取れた枠 -----
-  const slotKey = (s) => `${s.date}|${s.place}|${s.start}|${s.end}`;
   const pickOf = (s) => { const k = slotKey(s); return k in S.slotPick ? S.slotPick[k] : guessPreset(s, S.info.presets); };
   /** その枠のセットの予定が、もう全部カレンダーにあるか */
-  function slotDone(s) {
-    const p = S.info.presets[pickOf(s)];
-    if (!p || !S.events) return false;
-    const have = new Set(S.events.filter((e) => e.date === s.date).map((e) => e.title));
-    const items = itemsFor(p, s.date, s);
-    return items.length > 0 && items.every((it) => have.has(titleOf(it)));
-  }
+  const slotDone = (s) => P.slotDone(s, S.info.presets[pickOf(s)]);
   const slotOn = (s) => { const k = slotKey(s); return k in S.slotOn ? S.slotOn[k] : !slotDone(s) && fitsFor(s, S.info.presets[pickOf(s)]); };   // 時間が合わないセットは、はじめはチェックしない
   async function loadSlots() {
     const month = S.month;
