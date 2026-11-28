@@ -113,7 +113,11 @@ export function renderTM(root, ui) {
         <div class="btn-row"><button class="btn btn-main btn-big" id="tm-dl">⬇ ダウンロード</button></div>
         <p class="hint">PDFはスマホでも見た目がくずれません。直したいときは、上の入力を変えて作り直してください。</p>`;
     $('#tm-dl')?.addEventListener('click', async () => {
-      try { ui.download(pdfName, await tmPdf(S, await loadImages())); } catch (err) { console.error(err); ui.toast('作れませんでした：' + err.message); }
+      try {
+        ui.download(pdfName, await tmPdf(S, await loadImages()));
+        // 作ったことを覚える → このTMはトップのお知らせに出さない（2026年11月28日 本人）
+        import('./lib/insta-api.js').then((m) => m.markTmMade(dateVal(), S.grade)).catch(() => {});
+      } catch (err) { console.error(err); ui.toast('作れませんでした：' + err.message); }
     });
   }
 
