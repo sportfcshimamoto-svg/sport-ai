@@ -1,7 +1,7 @@
 // SPORT AI事務局：日程タブ
 // 日にちを選んで「いつものセット」を押す → Googleカレンダー（SPORTの活動予定）に、いつもの件名・終日・学年の色で入る。
 // Googleの側：gas/nittei/Code.gs。この端末に残すのは、合言葉（「覚えておく」のとき）だけ。
-import { api, apiUrl, GRADES, COLOR_CSS, PLACES, normPlace, parseTitle, titleOf, colorOf, gradeLabel, splitItems, withSundayKids, withU15, isKidsTitle, shortSlotItems, guessPreset, isShortYodoiko, dayInfo, cupOf, cupTimes, dropBusy, fitsItems, planTM, matchCounts, matchDays, tmSlotsOf, TM_GRADES, coachLineText, monthMatches, lineUrl, ymd, parseYmd, mdw, pad } from './lib/nittei.js';
+import { api, apiUrl, GRADES, COLOR_CSS, PLACES, normPlace, parseTitle, titleOf, colorOf, gradeLabel, splitItems, withSundayKids, withU15, isKidsTitle, shortSlotItems, guessPreset, isShortYodoiko, dayInfo, cupOf, cupTimes, dropBusy, fitsItems, planTM, matchCounts, matchDays, tmSlotsOf, TM_GRADES, coachLineText, monthMatches, lineUrl, staleTmPlans, ymd, parseYmd, mdw, pad } from './lib/nittei.js';
 import { makePlanner, slotKey } from './lib/nittei-plan.js';
 import { timeField } from './lib/time-input.js';
 import { TM_GRADES as TM_RULES, tmGradeFromYear, PLAYERS, playersText } from './lib/tm.js';
@@ -95,6 +95,17 @@ export function renderNittei(host, ui) {
     let live = [];
     try { const r = await call({ action: 'list', month }); events = r.events; live = r.live || []; } catch (err) { fail(err); }
     if (S.month !== month) return;   // 待っているあいだに月を変えたときは、古い返事を使わない
+    // 相手が決まったTMがあれば、同じ日・同じ学年の「TM予定」を消す（2026年11月29日 本人。手で入れたTMでも、ひらいたときに消える）
+    const stale = staleTmPlans(events, live);
+    if (stale.length) {
+      const gone = [];
+      for (const e of stale) {
+        try { await call({ action: 'delete', id: e.id }, '相手が決まったTMの「TM予定」を消しています…'); gone.push(e); } catch (err) { /* 消せなかったものは残す */ }
+      }
+      if (S.month !== month) return;
+      events = events.filter((e) => !gone.includes(e));
+      if (gone.length) ui.toast(`相手が決まったので「TM予定」を消しました：${gone.map((e) => `${mdw(e.date)} ${e.title.split(' ')[0]}`).join('、')}`);
+    }
     S.events = events; S.live = live;
     drawList();
     if (S.info) loadSlots();
