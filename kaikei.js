@@ -2,7 +2,7 @@
 // コーチが立替を入れて領収書を送る → スプレッドシートとGoogleドライブに入る（Googleの側：gas/kaikei/Code.gs）
 // 代表・会計担当は月ごと・コーチごとの返金額を見る。運営役員はチェックする。
 // この端末に残すのは、合言葉（「覚えておく」のとき）と選んだ名前だけ。会計のデータは残さない。
-import { api, apiUrl, MONTHS, refundMonth, cutoffOf, cutoffText, lastClosedMonth, yen, todayYmd, parseYmd, md, prepareFile, lineText, lineUrl } from './lib/kaikei.js';
+import { api, apiUrl, MONTHS, refundMonth, cutoffOf, cutoffText, lastClosedMonth, yen, todayYmd, parseYmd, md, prepareFile, lineText } from './lib/kaikei.js';
 
 const KEY = 'sport-ai:kaikei:v1';
 const ROLE = { admin: '代表・会計担当', coach: 'コーチ', officer: '運営役員' };
@@ -51,6 +51,14 @@ export function renderKaikei(host, ui) {
     const m = $('#kk-busy'); if (m) { m.textContent = S.busy; m.hidden = !S.busy; }
   }
   const fail = (err) => { console.error(err); if (!err.badPass) ui.toast(err.message); };
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); }
+    catch {
+      const t = Object.assign(document.createElement('textarea'), { value: text });
+      document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove();
+    }
+    ui.toast('文をコピーしました。LINEに貼りつけて送ってください');
+  }
 
   // ---------- 入る ----------
   async function login(pass, keep) {
@@ -188,9 +196,10 @@ export function renderKaikei(host, ui) {
     const e = S.sent;
     return `<div class="kk-sent">
       <b>✔ 送りました</b>　${esc(md(e.date))}　${esc(e.item)}　${yen(amountOf(e))}${isCollect(e) ? '' : `（${e.month}月分の返金）`}
-      <div class="btn-row"><a class="btn btn-line" href="${lineUrl(lineText(e))}" target="_blank" rel="noopener">LINEで会計担当に知らせる</a>
+      <div class="btn-row"><button class="btn btn-line" data-act="lineShare">LINEで会計担当に知らせる</button>
+      <button class="btn btn-sub btn-small" data-act="lineCopy">📋 文をコピー</button>
       <button class="btn btn-sub btn-small" data-act="unsent">閉じる</button></div>
-      <p class="hint">LINEが開いたら、会計担当（またはグループ）を選んで送ってください。</p>
+      <p class="hint">スマホでは、出てきた一覧から「LINE」を選び、会計担当（またはグループ）を選んで送ってください。パソコンでは「文をコピー」して、LINEに貼りつけて送ってください。</p>
     </div>`;
   }
 
@@ -434,6 +443,15 @@ export function renderKaikei(host, ui) {
     else if (act === 'unkeep') { S.keep.splice(+b.dataset.i, 1); draw(); }
     else if (act === 'send') send();
     else if (act === 'unsent') { S.sent = null; draw(); }
+    else if (act === 'lineCopy' && S.sent) copyText(lineText(S.sent));
+    else if (act === 'lineShare' && S.sent) {
+      // スマホの「共有」でLINEを選ぶ（line.me のリンクは、端末によって開けないことがある）。共有がないパソコンなどはコピー
+      const text = lineText(S.sent);
+      if (navigator.share) {
+        try { await navigator.share({ text }); return; } catch (err) { if (err?.name === 'AbortError') return; }
+      }
+      copyText(text);
+    }
     else if (act === 'cancel') { S.editing = null; S.form = emptyForm(S.form.kind); S.files = []; S.keep = []; draw(); }
     else if (act === 'kind') { if (S.form.kind !== b.dataset.kind) { S.form = { ...emptyForm(b.dataset.kind), date: S.form.date }; S.files = []; S.keep = []; S.sent = null; draw(); } }
     else if (act === 'edit') startEdit(id);
