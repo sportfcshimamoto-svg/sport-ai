@@ -15,7 +15,12 @@ const put = (k, v, keep = true) => {
     if (v) (keep ? localStorage : sessionStorage).setItem(KEY + ':' + k, v);
   } catch { /* 保存できなくても使える */ }
 };
-const emptyForm = () => ({ date: todayYmd(), item: '', detail: '', amount: '' });
+const emptyForm = (kind = 'expense') => ({ kind, date: todayYmd(), item: '', detail: '', amount: '', event: '', unit: '', count: '' });
+const toNum = (v) => Number(String(v ?? '').replace(/[,，円¥￥人\s]/g, ''));
+/** 集金の合計（1人の金額×人数）。入っていなければ 0 */
+const collectTotal = (f) => { const u = toNum(f.unit), c = toNum(f.count); return u > 0 && c > 0 ? Math.round(u) * Math.round(c) : 0; };
+const isCollect = (e) => e.kind === 'collect';
+const amountOf = (e) => (isCollect(e) ? e.income : e.expense);
 
 export function renderKaikei(host, ui) {
   // ほかのタブと同じ場所に描くので、操作の受け口はこのタブの中の箱につける
@@ -88,7 +93,7 @@ export function renderKaikei(host, ui) {
     }
     if (!S.info) { drawLogin(); return; }
     const role = S.info.role;
-    const views = role === 'admin' ? [['input', '✏ 立替を入れる'], ['refund', '💴 返金の一覧'], ['settings', '⚙ 設定']] : [];
+    const views = role === 'admin' ? [['input', '✏ 立替・集金を入れる'], ['refund', '💴 返金の一覧'], ['settings', '⚙ 設定']] : [];
     root.innerHTML = `
       <section class="card kk-who">
         <div><b>${esc(ROLE[role])}</b>として入っています <small>（${esc(S.info.sheetName)}）</small></div>
@@ -121,6 +126,7 @@ export function renderKaikei(host, ui) {
   function inputHtml() {
     const { coaches, items, settings } = S.info;
     const f = S.form, d = parseYmd(f.date);
+    const collect = f.kind === 'collect';
     const month = d ? refundMonth(settings, d) : null;
     const nameSel = `<select id="kk-who"><option value="">えらんでください</option>${coaches.map((c) => `<option ${c === S.who ? 'selected' : ''}>${esc(c)}</option>`).join('')}<option value="${OTHER}" ${S.who === OTHER ? 'selected' : ''}>一覧にない名前を書く</option></select>`;
     const files = [
@@ -130,9 +136,13 @@ export function renderKaikei(host, ui) {
     const room = 5 - S.keep.length - S.files.length;
     return `
       <section class="card">
-        <h2><span class="num">1</span>${S.editing ? '入力を直す' : '立替を入れる'}</h2>
+        <h2><span class="num">1</span>${S.editing ? '入力を直す' : collect ? '集金を入れる' : '立替を入れる'}</h2>
         ${S.sent ? sentHtml() : ''}
-        <div class="grid">
+        ${S.editing ? '' : `<div class="kk-views kk-kind">
+          <button class="${collect ? '' : 'active'}" data-act="kind" data-kind="expense">🧾 立替（買ったもの）</button>
+          <button class="${collect ? 'active' : ''}" data-act="kind" data-kind="collect">👛 集金（子どもから集めた参加費）</button>
+        </div>`}
+        ${collect ? collectFormHtml(nameSel) : `<div class="grid">
           <div><label>名前</label>${nameSel}
             ${S.who === OTHER ? `<input type="text" id="kk-other" value="${esc(S.otherName)}" placeholder="名前を書く" style="margin-top:6px">` : ''}</div>
           <div><label>買った日</label><input type="date" id="kk-date" value="${esc(f.date)}"></div>
@@ -143,8 +153,8 @@ export function renderKaikei(host, ui) {
             ${files.length ? `<ul class="kk-files">${files.join('')}</ul>` : ''}
             ${room > 0 ? `<label class="drop kk-drop">📷 写真をとる／えらぶ・PDFをえらぶ<input type="file" id="kk-file" accept="image/*,application/pdf,.pdf" multiple></label>` : '<p class="hint">5枚まで入っています。</p>'}
           </div>
-        </div>
-        ${month ? `<p class="hint">→ <b>${month}月分</b>の返金になります（${d.getMonth() + 1}月の締め日：${cutoffText(cutoffOf(settings, d.getMonth() + 1))}）</p>` : ''}
+        </div>`}
+        ${month && !collect ? `<p class="hint">→ <b>${month}月分</b>の返金になります（${d.getMonth() + 1}月の締め日：${cutoffText(cutoffOf(settings, d.getMonth() + 1))}）</p>` : ''}
         <div class="btn-row">
           <button class="btn btn-main btn-big" data-act="send" data-busy>${S.editing ? '直して送る' : '送る'}</button>
           ${S.editing ? '<button class="btn btn-sub" data-act="cancel">直すのをやめる</button>' : ''}
@@ -152,10 +162,32 @@ export function renderKaikei(host, ui) {
       </section>`;
   }
 
+  /** 人数のえらびかた（1〜40人。前に入れた数が40より多ければ、それも出す） */
+  function countOptions(v) {
+    const n = Math.round(toNum(v));
+    const list = Array.from({ length: 40 }, (_, i) => i + 1);
+    if (n > 40) list.push(n);
+    return list.map((x) => `<option value="${x}" ${x === n ? 'selected' : ''}>${x}人</option>`).join('');
+  }
+
+  function collectFormHtml(nameSel) {
+    const f = S.form, total = collectTotal(f);
+    return `<div class="grid">
+          <div><label>名前</label>${nameSel}
+            ${S.who === OTHER ? `<input type="text" id="kk-other" value="${esc(S.otherName)}" placeholder="名前を書く" style="margin-top:6px">` : ''}</div>
+          <div><label>集めた日</label><input type="date" id="kk-date" value="${esc(f.date)}"></div>
+          <div class="wide"><label>大会名 <small>（例：○○カップ U10）</small></label><input type="text" id="kk-event" value="${esc(f.event)}" maxlength="100"></div>
+          <div><label>1人の金額（円）</label><input type="text" id="kk-unit" inputmode="numeric" value="${esc(f.unit)}" placeholder="200"></div>
+          <div><label>人数</label><select id="kk-count"><option value="">えらんでください</option>${countOptions(f.count)}</select></div>
+        </div>
+        <p class="kk-total-line">合計 <b id="kk-ctotal">${total ? yen(total) : '—'}</b></p>
+        <p class="hint">集めたお金は、今までどおり会計担当にわたしてください（返金とは別です）。主催チームに払った参加費は「🧾 立替」で入れてください。</p>`;
+  }
+
   function sentHtml() {
     const e = S.sent;
     return `<div class="kk-sent">
-      <b>✔ 送りました</b>　${esc(md(e.date))}　${esc(e.item)}　${yen(e.expense)}（${e.month}月分の返金）
+      <b>✔ 送りました</b>　${esc(md(e.date))}　${esc(e.item)}　${yen(amountOf(e))}${isCollect(e) ? '' : `（${e.month}月分の返金）`}
       <div class="btn-row"><a class="btn btn-line" href="${lineUrl(lineText(e))}" target="_blank" rel="noopener">LINEで会計担当に知らせる</a>
       <button class="btn btn-sub btn-small" data-act="unsent">閉じる</button></div>
       <p class="hint">LINEが開いたら、会計担当（またはグループ）を選んで送ってください。</p>
@@ -171,13 +203,17 @@ export function renderKaikei(host, ui) {
     else if (!S.entries) body = '<p class="hint">読みこんでいます…</p>';
     else if (!S.entries.length) body = '<p class="hint">まだありません。</p>';
     else body = byMonth(S.entries).map(([m, list]) => `
-      <h3 class="kk-month">${m}月分 <small>${list.length}件　${yen(sum(list))}</small></h3>
+      <h3 class="kk-month">${m}月分 <small>${monthNote(list)}</small></h3>
       ${list.map((e) => entryHtml(e, { mine: true })).join('')}`).join('');
     return `<section class="card"><h2><span class="num">2</span>${esc(who || 'あなた')}の入力</h2>${body}
       <p class="hint">会計担当（運営役員）がチェックするまでは、自分で直したり消したりできます。</p></section>`;
   }
 
-  const sum = (list) => list.reduce((a, e) => a + e.expense, 0);
+  const sum = (list) => list.reduce((a, e) => a + amountOf(e), 0);
+  function monthNote(list) {
+    const ex = list.filter((e) => !isCollect(e)), co = list.filter(isCollect);
+    return [ex.length ? `立替 ${ex.length}件　${yen(sum(ex))}` : '', co.length ? `集金 ${co.length}件　${yen(sum(co))}` : ''].filter(Boolean).join('／');
+  }
   /** 月ごと（新しい月から） */
   function byMonth(list) {
     const g = new Map();
@@ -194,7 +230,7 @@ export function renderKaikei(host, ui) {
     if (check && e.id) ops.push(e.checker ? `<button class="btn btn-sub btn-small" data-act="uncheck" data-id="${esc(e.id)}" data-busy>チェックを外す</button>` : `<button class="btn btn-main btn-small" data-act="check" data-id="${esc(e.id)}" data-busy>✔ チェック</button>`);
     if (S.info.role === 'admin' && e.id) ops.push(`<button class="btn btn-sub btn-small" data-act="edit" data-id="${esc(e.id)}">直す</button>`);
     return `<div class="kk-entry">
-      <div class="kk-line"><span class="kk-date">${esc(md(e.date))}</span><span class="kk-item">${esc(e.item)}</span><b class="kk-amt">${yen(e.expense)}</b></div>
+      <div class="kk-line"><span class="kk-date">${esc(md(e.date))}</span><span class="kk-item">${isCollect(e) ? '<span class="kk-chip collect">集金</span> ' : ''}${esc(e.item)}</span><b class="kk-amt">${yen(amountOf(e))}</b></div>
       <div class="kk-detail">${esc(e.detail)}${e.id ? '' : ' <small>（スプレッドシートで入力）</small>'}</div>
       <div class="kk-line kk-ops">${status} ${files} ${ops.join(' ')}</div>
     </div>`;
@@ -206,8 +242,12 @@ export function renderKaikei(host, ui) {
     if (!S.entries) return '<section class="card"><p class="hint">読みこんでいます…</p></section>';
     const closed = lastClosedMonth(settings);
     if (S.month == null) S.month = closed;
-    const counts = Object.fromEntries(MONTHS.map((m) => [m, S.entries.filter((e) => e.month === m).length]));
-    const list = S.entries.filter((e) => e.month === S.month);
+    const expenses = S.entries.filter((e) => !isCollect(e));
+    const countText = (m) => {
+      const ex = expenses.filter((e) => e.month === m).length, co = S.entries.filter((e) => isCollect(e) && e.month === m).length;
+      return ex || co ? `（${[ex ? `立替${ex}件` : '', co ? `集金${co}件` : ''].filter(Boolean).join('・')}）` : '';
+    };
+    const list = expenses.filter((e) => e.month === S.month);
     const people = new Map();
     list.forEach((e) => { if (!people.has(e.who)) people.set(e.who, []); people.get(e.who).push(e); });
     const rows = [...people.entries()].sort((a, b) => sum(b[1]) - sum(a[1]));
@@ -218,7 +258,7 @@ export function renderKaikei(host, ui) {
       <section class="card">
         <h2><span class="num">1</span>返金の一覧</h2>
         <div class="grid">
-          <div><label>月</label><select id="kk-month">${MONTHS.map((m) => `<option value="${m}" ${m === S.month ? 'selected' : ''}>${m}月分${counts[m] ? `（${counts[m]}件）` : ''}</option>`).join('')}</select></div>
+          <div><label>月</label><select id="kk-month">${MONTHS.map((m) => `<option value="${m}" ${m === S.month ? 'selected' : ''}>${m}月分${countText(m)}</option>`).join('')}</select></div>
           ${canCheck ? `<div><label>チェックする人</label><select id="kk-officer"><option value="">えらんでください</option>${officers.map((o) => `<option ${o === S.officer ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select></div>` : ''}
         </div>
         ${isOpenMonth ? `<div class="notice">${S.month}月分は、まだ締めていません（締め日：${cutoffText(cutoffOf(settings, S.month))}）。これから増えることがあります。</div>` : ''}
@@ -233,6 +273,21 @@ export function renderKaikei(host, ui) {
         : `<p class="hint">${S.month}月分の立替はありません。</p>`}
         <p class="hint">名前をおすと、明細と領収書が出ます。スプレッドシートで直接入れた立替も入っています（チェックはスプレッドシートで）。</p>
         <div class="btn-row"><button class="btn btn-sub btn-small" data-act="reload" data-busy>↻ 新しくする</button></div>
+      </section>
+      ${collectListHtml(canCheck)}`;
+  }
+
+  /** その月の集金（子どもから集めた参加費）。返金とは別 */
+  function collectListHtml(canCheck) {
+    const list = S.entries.filter((e) => isCollect(e) && e.month === S.month).sort((x, y) => (x.date > y.date ? 1 : -1));
+    const unchecked = list.filter((e) => !e.checker).length;
+    return `<section class="card">
+        <h2><span class="num">2</span>集金（子どもから集めた参加費）</h2>
+        ${list.length ? `${list.map((e) => `<div class="kk-collect-who">${esc(e.who)}</div>${entryHtml(e, { check: canCheck })}`).join('')}
+          <p class="kk-total-line">${S.month}月の集金の合計 <b>${yen(sum(list))}</b>（${list.length}件）</p>
+          ${unchecked ? `<p class="hint">まだチェックしていないものが ${unchecked}件 あります。お金を受け取ったらチェックしてください。</p>` : '<p class="hint">ぜんぶチェック済みです。</p>'}`
+        : `<p class="hint">${S.month}月の集金はありません。</p>`}
+        <p class="hint">コーチが現金でわたすお金です。返金の額には入っていません。</p>
       </section>`;
   }
 
@@ -292,6 +347,7 @@ export function renderKaikei(host, ui) {
   async function send() {
     const who = whoName();
     const f = S.form;
+    if (f.kind === 'collect') return sendCollect(who, f);
     const bad = [];
     if (!who) bad.push('名前');
     if (!parseYmd(f.date)) bad.push('買った日');
@@ -315,6 +371,28 @@ export function renderKaikei(host, ui) {
   }
   const strip = (x) => ({ name: x.name, mime: x.mime, b64: x.b64 });
 
+  async function sendCollect(who, f) {
+    const bad = [];
+    if (!who) bad.push('名前');
+    if (!parseYmd(f.date)) bad.push('集めた日');
+    if (!f.event.trim()) bad.push('大会名');
+    if (!(toNum(f.unit) > 0)) bad.push('1人の金額');
+    if (!(toNum(f.count) > 0)) bad.push('人数');
+    if (bad.length) { ui.toast(bad.join('・') + 'を入れてください'); return; }
+    const entry = { kind: 'collect', date: f.date, event: f.event, unit: f.unit, count: f.count, who };
+    try {
+      const r = S.editing
+        ? await call({ action: 'update', id: S.editing, entry, keep: [] }, '送っています…')
+        : await call({ action: 'add', entry }, '送っています…');
+      S.sent = r.entry;
+      S.form = { ...emptyForm('collect'), date: f.date };
+      S.editing = null;
+      ui.toast('送りました');
+      draw();
+      loadEntries();
+    } catch (err) { fail(err); }
+  }
+
   async function addFiles(list) {
     const room = 5 - S.keep.length - S.files.length;
     const pick = [...list].slice(0, room);
@@ -328,8 +406,14 @@ export function renderKaikei(host, ui) {
   function startEdit(id) {
     const e = S.entries.find((x) => x.id === id); if (!e) return;
     S.editing = id; S.sent = null;
-    S.form = { date: e.date, item: e.item, detail: e.detail, amount: String(e.expense) };
-    S.keep = [...e.files]; S.files = [];
+    if (isCollect(e)) {
+      const m = e.detail.match(/^(.*?)\s*(\d+)円×(\d+)人$/);
+      S.form = { ...emptyForm('collect'), date: e.date, event: m ? m[1] : e.detail, unit: m ? m[2] : String(e.income), count: m ? m[3] : '1' };
+      S.keep = []; S.files = [];
+    } else {
+      S.form = { ...emptyForm(), date: e.date, item: e.item, detail: e.detail, amount: String(e.expense) };
+      S.keep = [...e.files]; S.files = [];
+    }
     if (S.info.role === 'admin') {
       S.view = 'input';
       if (S.info.coaches.includes(e.who)) S.who = e.who; else { S.who = OTHER; S.otherName = e.who; }
@@ -350,7 +434,8 @@ export function renderKaikei(host, ui) {
     else if (act === 'unkeep') { S.keep.splice(+b.dataset.i, 1); draw(); }
     else if (act === 'send') send();
     else if (act === 'unsent') { S.sent = null; draw(); }
-    else if (act === 'cancel') { S.editing = null; S.form = emptyForm(); S.files = []; S.keep = []; draw(); }
+    else if (act === 'cancel') { S.editing = null; S.form = emptyForm(S.form.kind); S.files = []; S.keep = []; draw(); }
+    else if (act === 'kind') { if (S.form.kind !== b.dataset.kind) { S.form = { ...emptyForm(b.dataset.kind), date: S.form.date }; S.files = []; S.keep = []; S.sent = null; draw(); } }
     else if (act === 'edit') startEdit(id);
     else if (act === 'del') {
       if (!confirm('この入力を消しますか？（領収書もいっしょに消えます）')) return;
@@ -403,12 +488,18 @@ export function renderKaikei(host, ui) {
     else if (t.id === 'kk-file') addFiles(t.files);
     else if (t.id === 'kk-month') { S.month = +t.value; S.open = {}; draw(); }
     else if (t.id === 'kk-officer') { S.officer = t.value; put('officer', t.value); }
+    else if (t.id === 'kk-count') { S.form.count = t.value; const tot = collectTotal(S.form), o = $('#kk-ctotal'); if (o) o.textContent = tot ? yen(tot) : '—'; }
     else if (t.id === 'kk-other') { S.otherName = t.value; loadEntries(); }
   };
   root.oninput = (ev) => {
     const t = ev.target;
     if (t.id === 'kk-amount') S.form.amount = t.value;
     else if (t.id === 'kk-detail') S.form.detail = t.value;
+    else if (t.id === 'kk-event') S.form.event = t.value;
+    else if (t.id === 'kk-unit' || t.id === 'kk-count') {
+      S.form[t.id === 'kk-unit' ? 'unit' : 'count'] = t.value;
+      const tot = collectTotal(S.form), o = $('#kk-ctotal'); if (o) o.textContent = tot ? yen(tot) : '—';
+    }
     else if (t.id === 'kk-other') S.otherName = t.value;
   };
 

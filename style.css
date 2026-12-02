@@ -232,6 +232,11 @@ textarea { resize: vertical; min-height: 60px; }
 .kk-ops { gap: 6px; }
 .kk-chip { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 999px; background: var(--warn-bg); border: 1px solid var(--warn-line); color: #7a6400; font-weight: normal; }
 .kk-chip.ok { background: #eefbea; border-color: #bfe5b4; color: #2d7a1f; }
+.kk-chip.collect { background: #eaf3ff; border-color: #b9d4f5; color: #1f4f8a; }
+.kk-kind { margin: 0 0 14px; }
+.kk-total-line { font-size: 16px; margin: 10px 0 4px; }
+.kk-total-line b { font-size: 20px; }
+.kk-collect-who { font-weight: bold; margin-top: 10px; }
 .kk-sum { width: 100%; border-collapse: collapse; margin-top: 14px; }
 .kk-sum th { background: var(--main-soft); color: var(--main-deep); text-align: left; padding: 6px 10px; font-size: 14px; }
 .kk-sum td { padding: 8px 10px; border-bottom: 1px solid var(--line); }
