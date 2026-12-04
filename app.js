@@ -4,6 +4,7 @@ import { GRADES, FORMATS, FINALS_GAP } from './lib/schedule.js';
 import { readYoukou, PLAYERS_RE } from './lib/youkou.js';
 import { defaultsFor, defaultNotes, fromYoukou, prepare, slotOf, methodText, othersText, STD_FEE } from './lib/tournament.js';
 import { buildCupPdfs, PDF_FILES, fileTag } from './lib/cup-pdf.js';
+import { pdfData } from './lib/pdf-page.js';
 import { writeZip } from './lib/zip.js';
 import { normTime, timeField } from './lib/time-input.js';
 import { teamField, refreshPickers, bindPickers, rememberTeam, cityOf, teamManager, bindTeamManager } from './lib/team-memory.js';
@@ -268,6 +269,18 @@ function bind() {
     $('#youkou-msg').innerHTML = '<div class="notice">読み取っています…</div>';
     try {
       const bytes = new Uint8Array(await f.arrayBuffer());
+      // このアプリで作ったPDF → しまってある入れた内容をそのままもどす
+      const saved = pdfData(bytes);
+      if (saved && saved.app === 'sport-ai' && saved.kind === 'cup' && saved.state) {
+        S = { ...newState(saved.state.grade || 'U12'), ...saved.state };
+        doc = saved.doc || null;
+        save();
+        render();
+        $('#youkou-msg').innerHTML = `<div class="notice"><span class="ok">このアプリで作ったPDFから、入れた内容をもどしました。</span>${esc(S.title || '')}${S.month ? `（${S.month}月${S.day}日）` : ''}<br>
+          チーム名・日にち・連絡先などが、PDFを作ったときのままになっています。</div>`;
+        e.target.value = '';
+        return;
+      }
       const y = await readYoukou(bytes);
       doc = docOf(y, f.name);
       const keepTeams = S.teams.some((t) => t.trim());
