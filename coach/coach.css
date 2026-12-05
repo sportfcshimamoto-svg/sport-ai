@@ -289,3 +289,12 @@ body.has-nudge { padding-bottom: calc(130px + env(safe-area-inset-bottom)); }
 .phases div { display: grid; gap: 2px; padding: 10px 12px; border-radius: 12px; background: var(--card-2); border: 1px solid var(--line); }
 .phases b { font-size: 14px; color: var(--gold-2); }
 .phases span { font-size: 13px; color: var(--sub); }
+
+/* 月のテーマ（学年ごと・代表が決める）と、監督AIからのたずね（2026-12-06） */
+.card.ask { display: block; border: 1px solid var(--gold-2); background: var(--gold-soft); text-decoration: none; }
+.card.ask b { display: block; margin: 4px 0 2px; font-size: 15px; color: var(--text, inherit); }
+.card.ask small { color: var(--sub); font-size: 12.5px; }
+.theme-read { margin-top: 10px; padding: 10px 12px; border-left: 3px solid var(--pitch); background: rgba(255, 255, 255, .04); border-radius: 0 8px 8px 0; }
+.theme-read .by { margin-left: 0; }
+.theme-read .theme-q { margin-top: 6px; }
+.tmonth textarea { width: 100%; resize: vertical; }

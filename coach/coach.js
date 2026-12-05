@@ -1,14 +1,15 @@
 // 俺専用トレーニングアプリ（SPORT FC 代表用）。事務局アプリとは別のページ・別のアイコン。
 // 2026年12月5日 本人「trainingについては、タブじゃなくて俺専用のアプリをつくりたい」
 //   ・金曜＝体育館、土日＝グラウンド（1年 か 4,5年）、試合の日（テーマと問いかけ・選手ひとりずつ・試合のあとのメモ）
-//   ・練習のあとのメモ・練習の箱を自分で足す・月のテーマを自分で決める
+//   ・練習のあとのメモ・練習の箱を自分で足す・月のテーマを学年ごとに自分で決める（監督AIが読む）
 // 入れたものは全部このスマホの中（localStorage）にだけ残る。機種変更にそなえて「控え」でファイルにできる。
 import {
   KINDS, GROUND_GRADES, MATCH_GRADES, TAGS, SLOTS, BUILTIN, THEMES, ABILITIES,
-  setStaff, staffPlan, BY,
+  setStaff, staffPlan, BY, THEME_GRADES, FRIDAY, myTheme, missingThemes,
   autoKind, isHoliday, wdOf, addDays, gradeHas, buildDay, dayText, themeOf, playerStats, ymd, parse,
-} from '../lib/coach.js?v=20261206c';
+} from '../lib/coach.js?v=20261206d';
 import { figureHtml } from '../lib/figure.js';
+import { api as nitteiApi } from '../lib/nittei.js';
 
 const KEY = 'sport-coach:v1';
 const $ = (s, el = document) => el.querySelector(s);
@@ -20,7 +21,7 @@ const today = () => ymd(new Date());
 const md = (date) => { const [, m, d] = date.split('-').map(Number); return `${m}/${d}（${wdOf(date)}）`; };
 
 // ---------- 保存 ----------
-const EMPTY = () => ({ v: 1, days: {}, players: [], drills: [], hidden: [], themes: {}, lastGround: '45', lastMatch: '4', backupAt: '' });
+const EMPTY = () => ({ v: 1, days: {}, players: [], drills: [], hidden: [], themes: {}, coachThemes: {}, lastGround: '45', lastMatch: '4', backupAt: '' });
 function load() {
   try { return { ...EMPTY(), ...(JSON.parse(localStorage.getItem(KEY) || 'null') || {}) }; } catch { return EMPTY(); }
 }
@@ -50,6 +51,41 @@ function save(now = false) {
   if (now) go(); else saveTimer = setTimeout(go, 300);
 }
 window.addEventListener('pagehide', () => save(true));
+
+// ---------- 月のテーマ（学年ごと）を Google に残す ----------
+// 2026-12-06 本人「アプリで入れるようにして。毎月入れるタイミングになったら監督から私に聞くようにして」
+// 日程タブと同じ Apps Script・同じ合言葉（このスマホに覚える）。監督AI（パソコン）がそこから読む
+const NKEY = 'sport-ai:nittei:v1:pass';
+const npass = () => { try { return localStorage.getItem(NKEY) || sessionStorage.getItem(NKEY) || ''; } catch { return ''; } };
+const forgetPass = () => { try { localStorage.removeItem(NKEY); } catch { /* なし */ } };
+const themeApi = (req) => nitteiApi({ ...req, pass: npass() });
+async function loadThemes() {
+  if (!npass()) return;
+  try {
+    const r = await themeApi({ action: 'coachThemes' });
+    const t = r.themes || {};
+    if (JSON.stringify(t) === JSON.stringify(data.coachThemes || {})) return;
+    data.coachThemes = t; save(true);
+    if (!document.activeElement?.matches?.('input, textarea, select')) { const y = scrollY; route(); scrollTo(0, y); }
+  } catch { /* 電波がないときは前の分 */ }
+}
+const monthAdd = (key, n) => { const [y, m] = key.split('-').map(Number); return ymd(new Date(y, m - 1 + n, 1)).slice(0, 7); };
+const mLabel = (key) => `${Number(key.slice(5, 7))}月`;
+// 監督AIから代表に聞く：今月のテーマがない学年／20日からは来月のテーマがない学年
+function themeAsks() {
+  const t = today();
+  const asks = [];
+  const cur = t.slice(0, 7);
+  const miss = missingThemes(data, cur);
+  if (miss.length) asks.push({ key: cur, grades: miss });
+  if (Number(t.slice(8, 10)) >= 20) {
+    const nx = monthAdd(cur, 1);
+    const m2 = missingThemes(data, nx);
+    if (m2.length) asks.push({ key: nx, grades: m2 });
+  }
+  return asks;
+}
+const askHtml = () => themeAsks().map((a) => `<a class="card ask" href="#themes"><span class="eyebrow">監督AIより</span><b>${mLabel(a.key)}のテーマを教えてください（${a.grades.map((g) => THEME_GRADES[g]).join('・')}）</b><small>短い文章でOK。その意図を読みとって、メニューを作ります →</small></a>`).join('');
 // スマホが勝手に消さないようにたのむ（できる端末だけ）
 navigator.storage?.persist?.().catch(() => {});
 
@@ -159,6 +195,7 @@ function drawDay(date) {
   const WD = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'][parse(date).getDay()];
 
   app.innerHTML = `
+  ${date.slice(0, 7) >= today().slice(0, 7) ? askHtml() : ''}
   <section class="hero">
     <div class="eyebrow">${EN[kind]}${m.place ? ` · ${esc(m.place)}` : ''}</div>
     <div class="datebar">
@@ -173,14 +210,7 @@ function drawDay(date) {
   </section>
 
   ${kind !== 'off' ? `
-  <section class="card gold theme">
-    <div class="eyebrow">THEME OF THE MONTH <span class="step">${m.step}/4</span>${m.theme.mine ? ' <span class="mine-badge">自分で決めた</span>' : m.theme.ai ? ' <span class="by">監督AI</span>' : ''}</div>
-    <h2 class="theme-title">${esc(m.theme.title)}</h2>
-    <p class="theme-q">「${esc(m.theme.problem)}」</p>
-    ${m.theme.ai && m.theme.aim ? `<p class="theme-aim">${esc(m.theme.aim)}</p>` : ''}
-    <div class="ideal"><span class="eyebrow">PLAYER IDEAL</span><b>${esc(m.ideal.name)}</b></div>
-    <a href="#themes" class="more">テーマを変える →</a>
-  </section>
+  ${themeCard(m, date)}
   <details class="card ways">
     <summary><span class="eyebrow">${m.ai && staffPlan()?.playModel ? 'PLAY MODEL' : 'COACHING WAY'}</span>${m.ai && staffPlan()?.playModel ? `プレイモデル「${esc(staffPlan().playModel.name || '')}」・きまり` : 'コーチのやり方・きまり'}</summary>
     ${m.ways.length ? `<ol>${m.ways.map((r) => `<li>${esc(r)}</li>`).join('')}</ol>` : ''}
@@ -445,55 +475,113 @@ function drawDrills(edit = null) {
 }
 
 // ================= 月のテーマ =================
-function drawThemes(editKey = null) {
-  const t0 = parse(today().slice(0, 8) + '01');
-  const months = Array.from({ length: 12 }, (_, i) => ymd(new Date(t0.getFullYear(), t0.getMonth() + i, 1)));
+// その日のテーマのカード（金曜＝体つくりとボールフィーリング／グラウンド・試合＝代表が学年ごとに決めたテーマ＋監督AIの読みとり）
+function themeCard(m, date) {
+  const th = m.theme;
+  const ideal = `<div class="ideal"><span class="eyebrow">PLAYER IDEAL</span><b>${esc(m.ideal.name)}</b></div>`;
+  if (th.friday) return `
+  <section class="card gold theme">
+    <div class="eyebrow">FRIDAY GYM · 1〜6年</div>
+    <h2 class="theme-title">${esc(th.title)}</h2>
+    <p class="theme-q">${esc(th.aim)}</p>
+    ${ideal}
+  </section>`;
+  const g = THEME_GRADES[th.grade];
+  if (th.missing) return `
+  <section class="card gold theme">
+    <div class="eyebrow">THEME OF THE MONTH · ${g}</div>
+    <h2 class="theme-title">まだ決まっていません</h2>
+    <p class="theme-q">${g}の${mLabel(date.slice(0, 7))}のテーマを入れてください。監督AIがその意図を読みとって、メニューを作ります。</p>
+    ${ideal}
+    <a href="#themes" class="more">テーマを入れる →</a>
+  </section>`;
+  const week = th.weeks?.[m.step - 1];
+  return `
+  <section class="card gold theme">
+    <div class="eyebrow">THEME OF THE MONTH · ${g} <span class="step">${m.step}/4</span> <span class="mine-badge">代表</span></div>
+    <h2 class="theme-title">${esc(th.title)}</h2>
+    ${th.ai ? `<div class="theme-read"><span class="by">監督AIの読みとり</span>
+      <p class="theme-q">「${esc(th.problem)}」</p>
+      ${th.aim ? `<p class="theme-aim">${esc(th.aim)}</p>` : ''}
+      ${week ? `<p class="theme-aim"><b>今週：</b>${esc(week)}</p>` : ''}</div>`
+    : '<p class="theme-aim">監督AIが、このテーマの意図を読みとっています（パソコンが開いていれば3時間くらいで、メニューもこのテーマになります）。</p>'}
+    ${ideal}
+    <a href="#themes" class="more">テーマを変える →</a>
+  </section>`;
+}
+
+function drawThemes() {
+  const cur = today().slice(0, 7);
+  const months = [0, 1, 2].map((i) => monthAdd(cur, i));
   const pm = staffPlan()?.playModel;
+  const hasPass = !!npass();
   app.innerHTML = `
+  ${askHtml()}
+  <section class="card">
+    <div class="eyebrow">SEASON PLAN</div><h2>月のテーマ（学年ごと）</h2>
+    <p class="hint">テーマは代表が決めます。短い文章で書いてください（例：「取られてもすぐ取り返す。あきらめない」）。監督AIがその意図を読みとって、子どもへの問いかけ・週ごとの進め方・メニューを作ります。</p>
+    ${hasPass ? '' : `<div class="form">
+      <label>はじめに1回だけ：日程タブの合言葉（テーマを Google に残して、パソコンの監督AIに届けるため）<input id="npass" type="password" autocomplete="current-password"></label>
+      <div class="btn-row"><button class="btn main" id="npsave">覚える</button></div>
+    </div>`}
+  </section>
+  ${months.map((key) => {
+    const [y, mo] = key.split('-').map(Number);
+    return `<section class="card tmonth" data-month="${key}">
+      <h2>${y}年${mo}月</h2>
+      <div class="form">
+      ${Object.entries(THEME_GRADES).map(([g, label]) => {
+        const mine = myTheme(data, key, g);
+        const ai = staffPlan()?.months?.[key]?.[g];
+        const read = mine && ai && String(ai.text || '').trim() === mine;
+        return `<label>${label}<textarea rows="2" data-g="${g}" placeholder="${label}の${mo}月のテーマ（短い文章で）">${esc(mine)}</textarea></label>
+        ${read ? `<div class="theme-read"><span class="by">監督AIの読みとり</span><p class="theme-q">「${esc(ai.problem || '')}」</p>${ai.aim ? `<p class="theme-aim">${esc(ai.aim)}</p>` : ''}</div>`
+          : mine ? '<p class="hint">監督AIが読みとっています</p>' : ''}`;
+      }).join('')}
+        <div class="btn-row"><button class="btn main" data-save="${key}">${mo}月のテーマを決める</button></div>
+      </div>
+    </section>`;
+  }).join('')}
+  <section class="card gold">
+    <div class="eyebrow">FRIDAY GYM · 1〜6年</div>
+    <h2>${esc(FRIDAY.title)}</h2>
+    <p class="theme-q">${esc(FRIDAY.aim)}金曜は月のテーマではなく、いつもこれです。</p>
+  </section>
   ${pm ? `<section class="card gold">
     <div class="eyebrow">PLAY MODEL <span class="by">監督AI</span></div>
     <h2>${esc(pm.name || 'プレイモデル')}</h2>
     ${pm.summary ? `<p class="theme-q">${esc(pm.summary)}</p>` : ''}
     ${pm.principles?.length ? `<ul class="rules">${pm.principles.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : ''}
     ${pm.phases?.length ? `<div class="phases">${pm.phases.map((f) => `<div><b>${esc(f.name)}</b><span>${esc(f.aim)}</span></div>`).join('')}</div>` : ''}
-  </section>` : ''}
-  <section class="card">
-    <div class="eyebrow">SEASON PLAN</div><h2>月のテーマ（ゲームの問題）</h2>
-    <p class="hint">${pm ? '監督AIが決めたテーマ（なければ月ごとに決まったテーマ）。' : 'はじめは月ごとに決まったテーマ。'}変えたい月は「変える」で、ほかの月のテーマをえらぶか、自分で書けます。体育館・グラウンド・試合のメニューが全部そのテーマになります。</p>
-  </section>
-  ${months.map((ds) => {
-    const key = ds.slice(0, 7);
-    const th = themeOf(ds, data);
-    const [y, m] = key.split('-').map(Number);
-    if (editKey === key) {
-      const cur = data.themes[key] || {};
-      return `<section class="card edit" id="tedit">
-        <h2>${y}年${m}月</h2>
-        <div class="form">
-          <label>テーマをえらぶ（練習もそのテーマのものになります）<select id="tbase">${Object.entries(THEMES).map(([k, v]) => `<option value="${k}"${Number(k) === Number(cur.base || m) ? ' selected' : ''}>${k}月のテーマ「${esc(v.title)}」</option>`).join('')}</select></label>
-          <label>自分で書く：テーマ（空ならえらんだテーマのまま）<input id="ttitle" value="${esc(cur.title || '')}" placeholder="例：ゴール前でねばる"></label>
-          <label>ゲームの問題（子どもへの問いかけ）<input id="tprob" value="${esc(cur.problem || '')}" placeholder="例：ゴール前でとられないには、どうする？"></label>
-          <div class="btn-row"><button class="btn main" id="tsave">決める</button><button class="btn sub" id="tcancel">やめる</button>${data.themes[key] ? '<button class="btn sub" id="treset">はじめのテーマにもどす</button>' : ''}</div>
-        </div>
-      </section>`;
+  </section>` : ''}`;
+  $('#npsave')?.addEventListener('click', async () => {
+    const v = $('#npass').value.trim();
+    if (!v) return;
+    try { localStorage.setItem(NKEY, v); } catch { /* なし */ }
+    try {
+      const r = await themeApi({ action: 'coachThemes' });
+      data.coachThemes = r.themes || {}; save(true); toast('覚えました');
+    } catch (e) { forgetPass(); toast(e.badPass ? '合言葉がちがいます' : e.message); return; }
+    drawThemes();
+  });
+  $$('[data-save]').forEach((b) => b.onclick = async () => {
+    const key = b.dataset.save;
+    if (!npass()) { toast('先に、上で日程タブの合言葉を入れてください'); $('#npass')?.focus(); return; }
+    const box = b.closest('.tmonth');
+    const changes = $$('textarea', box).map((t) => ({ g: t.dataset.g, text: t.value.trim().replace(/\s+/g, ' ') })).filter((c) => c.text !== myTheme(data, key, c.g));
+    if (!changes.length) { toast('変わったところはありません'); return; }
+    b.disabled = true; b.textContent = '残しています…';
+    try {
+      let r;
+      for (const c of changes) r = await themeApi({ action: 'saveCoachTheme', month: key, grade: c.g, text: c.text });
+      data.coachThemes = r.themes || {}; save(true);
+      toast('決めました。監督AIに届きます'); drawThemes();
+    } catch (e) {
+      toast(e.badPass ? '合言葉がちがいます' : e.message);
+      if (e.badPass) { forgetPass(); drawThemes(); return; }
+      b.disabled = false; b.textContent = `${Number(key.slice(5, 7))}月のテーマを決める`;
     }
-    return `<section class="card trow"><div><small>${y}年${m}月${th.mine ? '・自分で決めた' : ''}</small><b>${esc(th.title)}</b><span>「${esc(th.problem)}」</span></div><button class="btn sub small" data-key="${key}">変える</button></section>`;
-  }).join('')}`;
-  $$('[data-key]').forEach((b) => b.onclick = () => { drawThemes(b.dataset.key); $('#tedit')?.scrollIntoView({ block: 'center' }); });
-  if (editKey) {
-    const m = Number(editKey.slice(5, 7));
-    $('#tsave').onclick = () => {
-      const t = { base: Number($('#tbase').value) };
-      const title = $('#ttitle').value.trim();
-      const problem = $('#tprob').value.trim();
-      if (title) t.title = title;
-      if (problem) t.problem = problem;
-      if (t.base === m && !title && !problem) delete data.themes[editKey]; else data.themes[editKey] = t;
-      save(); toast('テーマを決めました'); drawThemes();
-    };
-    $('#tcancel').onclick = () => drawThemes();
-    $('#treset')?.addEventListener('click', () => { delete data.themes[editKey]; save(); drawThemes(); });
-  }
+  });
 }
 
 // ================= 控え =================
@@ -503,7 +591,7 @@ function drawBackup() {
   app.innerHTML = `
   <section class="card">
     <div class="eyebrow">BACKUP</div><h2>控え（機種変更・消えたとき用）</h2>
-    <p>入れたもの（メモ ${Object.values(data.days).filter((d) => d.memo).length}日分・選手 ${data.players.length}人・自分の練習 ${data.drills.length}こ・テーマ ${Object.keys(data.themes).length}か月）は、<b>このスマホの中だけ</b>に残っています。</p>
+    <p>入れたもの（メモ ${Object.values(data.days).filter((d) => d.memo).length}日分・選手 ${data.players.length}人・自分の練習 ${data.drills.length}こ・テーマ ${Object.keys(data.coachThemes || {}).length}か月）は、<b>このスマホの中だけ</b>に残っています。</p>
     <p class="hint">${data.backupAt ? `最後に控えをとった日：${md(data.backupAt)}（${ago}日前）` : 'まだ控えをとっていません。'} 月に1回くらい、とっておくと安心です。</p>
     <div class="btn-row">
       <button class="btn main" id="bsave">控えをとる（ファイル）</button>
@@ -567,5 +655,6 @@ window.addEventListener('hashchange', backupNudge);
 route();
 backupNudge();
 loadStaff();
+loadThemes();
 // ホーム画面からもどってきたときも、新しいメニューがないか見る
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadStaff(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { loadStaff(); loadThemes(); } });
