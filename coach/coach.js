@@ -89,12 +89,12 @@ function drawDay(date) {
   const players = data.players.filter((p) => !m.grade || kind === 'gym' || gradeHas(m.grade, p.grade));
   const listPlayers = kind === 'gym' ? data.players : players;
 
-  const row = (it) => {
+  const row = (it, n) => {
     if (it.block === 'rest') return `<div class="item rest"><div class="time">${it.start}</div><div class="body">水・休けい（${it.end}まで）</div></div>`;
     const dr = it.drill;
     return `
     <div class="item ${it.block}">
-      <div class="time">${esc(it.start)}${it.end ? `<small>〜${esc(it.end)}</small>` : ''}</div>
+      <div class="time"><span class="no">${String(n).padStart(2, '0')}</span>${esc(it.start)}${it.end ? `<small>〜${esc(it.end)}</small>` : ''}</div>
       <div class="body">
         <div class="cat">${esc(it.cat)}</div>
         <b class="name">${esc(dr.name)}${dr.id ? ' <span class="mine-badge">自分</span>' : ''}</b>
@@ -103,7 +103,7 @@ function drawDay(date) {
         ${dr.q?.length ? `<div class="q"><em>問いかけ</em>${dr.q.map((p) => `「${esc(p)}」`).join('')}</div>` : ''}
         ${dr.easy || dr.hard ? `<div class="adj">${dr.easy ? `<span><em>やさしく</em>${esc(dr.easy)}</span>` : ''}${dr.hard ? `<span><em>むずかしく</em>${esc(dr.hard)}</span>` : ''}</div>` : ''}
         ${dr.gear && dr.gear !== 'なし' ? `<div class="gear">道具：${esc(dr.gear)}</div>` : ''}
-        ${m.swappable.includes(it.key) ? `<button class="btn sub small swap" data-k="${it.key}">入れかえ</button>` : ''}
+        ${m.swappable.includes(it.key) ? `<button class="swap" data-k="${it.key}">入れかえ</button>` : ''}
       </div>
     </div>`;
   };
@@ -119,52 +119,64 @@ function drawDay(date) {
   };
 
   const time = (k) => m.items.filter((i) => (k === 'a' ? i.block === 'coord' : i.block !== 'coord'));
+  let no = 0;
+  const rows = (list) => list.map((it) => row(it, it.block === 'rest' ? 0 : ++no)).join('');
+  const sec = (en, ja, list) => `<section class="card menu"><div class="eyebrow">${en}</div><h2>${ja}</h2>${rows(list)}</section>`;
   const sections = kind === 'gym'
-    ? `<section class="card"><h2>18:15〜19:00　コーディネーション</h2>${time('a').map(row).join('')}</section>
-       <section class="card"><h2>19:00〜19:45　ボール</h2>${time('b').map(row).join('')}</section>`
+    ? sec('COORDINATION', '18:15〜19:00　コーディネーション', time('a')) + sec('BALL TRAINING', '19:00〜19:45　ボール', time('b'))
     : kind === 'off' ? ''
-    : `<section class="card"><h2>${kind === 'match' ? 'アップと問いかけ' : `${m.items[0].start}〜${m.items.at(-1).end}　メニュー`}</h2>${m.items.map(row).join('')}</section>`;
+    : kind === 'match' ? sec('MATCH DAY', 'アップと問いかけ', m.items)
+    : sec('TODAY\'S MENU', `${m.items[0].start}〜${m.items.at(-1).end}　メニュー`, m.items);
+  const [, mo, da] = date.split('-');
+  const EN = { gym: 'GYM TRAINING', ground: 'GROUND TRAINING', match: 'MATCH DAY', off: 'OFF DAY' };
+  const WD = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'][parse(date).getDay()];
 
   app.innerHTML = `
-  <section class="card head">
+  <section class="hero">
+    <div class="eyebrow">${EN[kind]}${m.place ? ` · ${esc(m.place)}` : ''}</div>
     <div class="datebar">
-      <button class="btn sub small" id="prev" aria-label="前の日">‹</button>
-      <label class="date"><span>${md(date)}</span><input type="date" id="date" value="${date}"></label>
-      <button class="btn sub small" id="next" aria-label="次の日">›</button>
-      ${date !== today() ? '<button class="btn sub small" id="today">きょう</button>' : ''}
+      <button class="icon-btn" id="prev" aria-label="前の日">‹</button>
+      <label class="date"><span class="d-num">${mo}.${da}</span><span class="d-wd">${WD}<small>${wdOf(date)}曜日</small></span><input type="date" id="date" value="${date}"></label>
+      <button class="icon-btn" id="next" aria-label="次の日">›</button>
     </div>
-    <div class="chips" id="kinds">${Object.entries(KINDS).map(([k, v]) => `<button class="chip${k === kind ? ' on' : ''}" data-k="${k}">${v}</button>`).join('')}</div>
-    ${grades ? `<div class="chips" id="grades">${Object.entries(grades).map(([k, v]) => `<button class="chip${k === m.grade ? ' on' : ''}" data-g="${k}">${v}</button>`).join('')}</div>` : ''}
+    ${date !== today() ? '<button class="today-btn" id="today">きょうにもどる</button>' : ''}
+    <div class="seg" id="kinds">${Object.entries(KINDS).map(([k, v]) => `<button class="chip${k === kind ? ' on' : ''}" data-k="${k}">${v}</button>`).join('')}</div>
+    ${grades ? `<div class="seg sub" id="grades">${Object.entries(grades).map(([k, v]) => `<button class="chip${k === m.grade ? ' on' : ''}" data-g="${k}">${v}</button>`).join('')}</div>` : ''}
     ${kind === 'match' ? `<input id="opp" class="opp" placeholder="対戦相手（書かなくてもOK）" value="${esc(d.opp || '')}">` : ''}
-    ${kind !== 'off' ? `
-    <div class="theme">
-      <small>今月の問題（${m.step}/4週目）${m.theme.mine ? '・自分で決めた' : ''}</small>
-      <b>${esc(m.theme.title)}</b><span>「${esc(m.theme.problem)}」</span>
-      <a href="#themes" class="link">テーマを変える</a>
-    </div>
-    <div class="ideal"><small>めざす選手像</small><b>${esc(m.ideal.name)}</b></div>
-    ${m.ways.length ? `<details class="ways"><summary>コーチのやり方</summary><ul>${m.ways.map((r) => `<li>${esc(r)}</li>`).join('')}</ul></details>` : ''}
-    <ul class="rules">${m.rules.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : '<p class="hint">練習なしの日。メモと選手のことは書けます。ちがう日なら上で「体育館・グラウンド・試合」をえらんでください。</p>'}
   </section>
+
+  ${kind !== 'off' ? `
+  <section class="card gold theme">
+    <div class="eyebrow">THEME OF THE MONTH <span class="step">${m.step}/4</span>${m.theme.mine ? ' <span class="mine-badge">自分で決めた</span>' : ''}</div>
+    <h2 class="theme-title">${esc(m.theme.title)}</h2>
+    <p class="theme-q">「${esc(m.theme.problem)}」</p>
+    <div class="ideal"><span class="eyebrow">PLAYER IDEAL</span><b>${esc(m.ideal.name)}</b></div>
+    <a href="#themes" class="more">テーマを変える →</a>
+  </section>
+  <details class="card ways">
+    <summary><span class="eyebrow">COACHING WAY</span>コーチのやり方・きまり</summary>
+    ${m.ways.length ? `<ol>${m.ways.map((r) => `<li>${esc(r)}</li>`).join('')}</ol>` : ''}
+    <ul class="rules">${m.rules.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
+  </details>` : '<section class="card"><p class="hint">練習なしの日。メモと選手のことは書けます。ちがう日なら上で「体育館・グラウンド・試合」をえらんでください。</p></section>'}
 
   ${sections}
 
   ${kind !== 'off' ? `
-  <section class="card">
-    <div class="btn-row">
-      <button class="btn main" id="share">LINEで送る</button>
-      <button class="btn sub" id="copy">文をコピー</button>
-      ${d.swaps ? '<button class="btn sub" id="reset">入れかえをもどす</button>' : ''}
-    </div>
-  </section>` : ''}
+  <div class="actions">
+    <button class="btn main" id="share">LINEで送る</button>
+    <button class="btn sub" id="copy">コピー</button>
+    ${d.swaps ? '<button class="btn sub" id="reset">入れかえをもどす</button>' : ''}
+  </div>` : ''}
 
   <section class="card">
+    <div class="eyebrow">${kind === 'match' ? 'AFTER THE MATCH' : 'REFLECTION'}</div>
     <h2>${kind === 'match' ? '試合のあとのメモ' : '練習のあとのメモ'}</h2>
     <textarea id="memo" rows="5" placeholder="${kind === 'match' ? 'よかったこと・今月の問題にチャレンジできた場面・次の練習でやること（結果は書かなくてOK）' : 'どうだった？・子どもの様子・次にいかすこと'}">${esc(d.memo || '')}</textarea>
     <p class="hint saved" id="saved">このスマホに自動で残ります</p>
   </section>
 
   <section class="card">
+    <div class="eyebrow">PLAYERS</div>
     <h2>選手ひとりずつ ${m.grade && kind !== 'gym' ? `<small>${grades[m.grade]}</small>` : ''}</h2>
     ${listPlayers.length ? listPlayers.map(playerRow).join('') : `<p class="hint">まだ選手がいません。<a href="#players">「選手」</a>で名前を入れると、ここで「よかったところ」をタップして残せます。</p>`}
   </section>`;
@@ -227,7 +239,7 @@ function drawMemos() {
   const list = Object.entries(data.days).filter(([, d]) => d.memo).sort(([a], [b]) => (a < b ? 1 : -1));
   app.innerHTML = `
   <section class="card">
-    <h2>メモの一覧</h2>
+    <div class="eyebrow">NOTES</div><h2>メモの一覧</h2>
     ${list.length ? list.map(([date, d]) => `
       <a class="memo" href="#day/${date}">
         <div><b>${md(date)}</b> <small>${KINDS[d.kind || autoKind(date)]}${d.grade ? '・' + (GROUND_GRADES[d.grade] || MATCH_GRADES[d.grade] || '') : ''}${d.opp ? '・vs ' + esc(d.opp) : ''}</small></div>
@@ -242,7 +254,7 @@ function drawPlayers() {
   for (const p of data.players) (byGrade[p.grade] ||= []).push(p);
   app.innerHTML = `
   <section class="card">
-    <h2>選手</h2>
+    <div class="eyebrow">SQUAD</div><h2>選手</h2>
     <div class="form-row">
       <input id="pname" placeholder="名前（よび名でOK）">
       <select id="pgrade">${[1, 2, 3, 4, 5, 6].map((g) => `<option value="${g}"${String(g) === (data.lastPlayerGrade || '4') ? ' selected' : ''}>${g}年</option>`).join('')}</select>
@@ -252,7 +264,7 @@ function drawPlayers() {
   </section>
   ${Object.keys(byGrade).sort().map((g) => `
   <section class="card">
-    <h2>${g}年 <small>${byGrade[g].length}人</small></h2>
+    <div class="eyebrow">GRADE ${g}</div><h2>${g}年 <small>${byGrade[g].length}人</small></h2>
     <div class="plist">${byGrade[g].map((p) => {
       const st = playerStats(p.id, data.days);
       return `<a href="#player/${encodeURIComponent(p.id)}" class="pcard"><b>${esc(p.name)}</b><small>${st.days ? `${st.days}回・${Object.values(st.counts).reduce((a, b) => a + b, 0)}こ` : 'まだなし'}</small></a>`;
@@ -281,8 +293,8 @@ function drawPlayer(id) {
   app.innerHTML = `
   <section class="card">
     <a href="#players" class="link">← 選手の一覧</a>
-    <h2>${esc(p.name)} <small>${p.grade}年</small></h2>
-    <div class="chips" id="range">${[['', 'ぜんぶ'], ['3m', '3か月'], ['month', '今月']].map(([k, v]) => `<button class="chip${k === range ? ' on' : ''}" data-r="${k}">${v}</button>`).join('')}</div>
+    <div class="eyebrow">PLAYER REPORT</div><h2 class="big">${esc(p.name)} <small>${p.grade}年</small></h2>
+    <div class="seg" id="range">${[['', 'ぜんぶ'], ['3m', '3か月'], ['month', '今月']].map(([k, v]) => `<button class="chip${k === range ? ' on' : ''}" data-r="${k}">${v}</button>`).join('')}</div>
     <p class="hint">${st.days ? `${st.days}回分のメモ。` : 'まだメモがありません。「きょう」の画面の下でタップすると、ここにたまります。'}${top.length ? `いちばん多いのは「${esc(top[0][0])}」。` : ''}</p>
     <div class="bars">${TAGS.map((t) => `
       <div class="bar"><span class="bl">${esc(t)}</span><span class="bt"><i style="width:${(st.counts[t] / max) * 100}%"></i></span><b>${st.counts[t]}</b></div>`).join('')}
@@ -290,14 +302,14 @@ function drawPlayer(id) {
     ${st.days && top.length < TAGS.length ? `<p class="hint">まだ少ないところ：${TAGS.filter((t) => !st.counts[t]).map(esc).join('・')}　→ 次はここを見てあげる</p>` : ''}
   </section>
   <section class="card">
-    <h2>これまで</h2>
+    <div class="eyebrow">HISTORY</div><h2>これまで</h2>
     ${st.notes.length ? st.notes.map((n) => `
       <a class="memo" href="#day/${n.date}"><div><b>${md(n.date)}</b> <small>${KINDS[n.kind]}</small></div>
       ${n.tags.length ? `<div class="tags small">${n.tags.map((t) => `<span class="tag on">${esc(t)}</span>`).join('')}</div>` : ''}
       ${n.note ? `<p>${esc(n.note)}</p>` : ''}</a>`).join('') : '<p class="hint">なし</p>'}
   </section>
   <section class="card">
-    <h2>名前・学年を直す</h2>
+    <div class="eyebrow">EDIT</div><h2>名前・学年を直す</h2>
     <div class="form-row">
       <input id="ename" value="${esc(p.name)}">
       <select id="egrade">${[1, 2, 3, 4, 5, 6].map((g) => `<option value="${g}"${String(g) === String(p.grade) ? ' selected' : ''}>${g}年</option>`).join('')}</select>
@@ -327,7 +339,7 @@ function drawDrills(edit = null) {
   const e = edit || {};
   app.innerHTML = `
   <section class="card">
-    <h2>${edit?.id ? '自分の練習を直す' : '自分の練習を足す'}</h2>
+    <div class="eyebrow">DRILL BUILDER</div><h2>${edit?.id ? '自分の練習を直す' : '自分の練習を足す'}</h2>
     <div class="form">
       <label>どこで使う<select id="dslot">${Object.entries(SLOTS).map(([k, v]) => `<option value="${k}"${k === (e.slot || 'main') ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
       <label id="dab-w">力（コーディネーション）<select id="dab">${ABILITIES.map((a) => `<option${a === e.ab ? ' selected' : ''}>${a}</option>`).join('')}</select></label>
@@ -344,14 +356,14 @@ function drawDrills(edit = null) {
   </section>
 
   <section class="card">
-    <h2>自分の練習 <small>${mine.length}こ</small></h2>
+    <div class="eyebrow">MY DRILLS</div><h2>自分の練習 <small>${mine.length}こ</small></h2>
     ${mine.length ? mine.map((d) => `
       <div class="drow"><div><b>${esc(d.name)}</b><small>${SLOTS[d.slot]}${d.ab ? '・' + d.ab : ''}${d.theme ? '・' + themeName(d.theme) : ''}</small></div>
       <div class="btn-row"><button class="btn sub small" data-edit="${d.id}">直す</button><button class="btn danger small" data-del="${d.id}">消す</button></div></div>`).join('') : '<p class="hint">まだありません</p>'}
   </section>
 
   <section class="card">
-    <h2>はじめから入っている練習</h2>
+    <div class="eyebrow">LIBRARY</div><h2>はじめから入っている練習</h2>
     <p class="hint">使わない練習は「外す」。外した練習はメニューに出ません（いつでももどせます）。</p>
     ${Object.entries(SLOTS).map(([k, v]) => {
       const names = [...new Set(BUILTIN[k].map((x) => x.name))];
@@ -407,7 +419,7 @@ function drawThemes(editKey = null) {
   const months = Array.from({ length: 12 }, (_, i) => ymd(new Date(t0.getFullYear(), t0.getMonth() + i, 1)));
   app.innerHTML = `
   <section class="card">
-    <h2>月のテーマ（ゲームの問題）</h2>
+    <div class="eyebrow">SEASON PLAN</div><h2>月のテーマ（ゲームの問題）</h2>
     <p class="hint">はじめは月ごとに決まったテーマ。変えたい月は「変える」で、ほかの月のテーマをえらぶか、自分で書けます。体育館・グラウンド・試合のメニューが全部そのテーマになります。</p>
   </section>
   ${months.map((ds) => {
@@ -451,7 +463,7 @@ function drawBackup() {
   const ago = data.backupAt ? Math.floor((new Date(today()) - new Date(data.backupAt)) / 86400000) : null;
   app.innerHTML = `
   <section class="card">
-    <h2>控え（機種変更・消えたとき用）</h2>
+    <div class="eyebrow">BACKUP</div><h2>控え（機種変更・消えたとき用）</h2>
     <p>入れたもの（メモ ${Object.values(data.days).filter((d) => d.memo).length}日分・選手 ${data.players.length}人・自分の練習 ${data.drills.length}こ・テーマ ${Object.keys(data.themes).length}か月）は、<b>このスマホの中だけ</b>に残っています。</p>
     <p class="hint">${data.backupAt ? `最後に控えをとった日：${md(data.backupAt)}（${ago}日前）` : 'まだ控えをとっていません。'} 月に1回くらい、とっておくと安心です。</p>
     <div class="btn-row">
@@ -461,11 +473,11 @@ function drawBackup() {
     <p class="hint">「控えをとる」で、ファイル（.json）ができます。iPhoneなら「ファイル」に保存するか、LINEの自分だけのトークやメールに送っておいてください。</p>
   </section>
   <section class="card">
-    <h2>ホーム画面に置く</h2>
+    <div class="eyebrow">INSTALL</div><h2>ホーム画面に置く</h2>
     <p class="hint">iPhone：Safariでこのページを開く → 下の「共有」（□に↑） → 「ホーム画面に追加」。<br>Android：Chromeの右上「︙」→「ホーム画面に追加」。<br><b>いつもホーム画面のアイコンから開いてください</b>（Safariで開いたときとは、残る場所が別になります）。</p>
   </section>
   <section class="card">
-    <h2>はじめからにする</h2>
+    <div class="eyebrow">RESET</div><h2>はじめからにする</h2>
     <button class="btn danger small" id="bclear">このスマホの中身を全部消す</button>
   </section>`;
   $('#bsave').onclick = async () => {
@@ -507,8 +519,9 @@ function drawBackup() {
 function backupNudge() {
   const has = data.players.length || Object.keys(data.days).length || data.drills.length;
   const old = !data.backupAt || (new Date(today()) - new Date(data.backupAt)) / 86400000 > 30;
-  $('#nudge').hidden = !(has && old);
-  document.body.classList.toggle('has-nudge', !!(has && old));
+  const here = location.hash.startsWith('#backup');
+  $('#nudge').hidden = !(has && old && !here);
+  document.body.classList.toggle('has-nudge', !!(has && old && !here));
 }
 window.addEventListener('hashchange', backupNudge);
 
