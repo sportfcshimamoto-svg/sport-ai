@@ -2,7 +2,7 @@
 // 日にちを選んで「いつものセット」を押す → Googleカレンダー（SPORTの活動予定）に、いつもの件名・終日・学年の色で入る。
 // Googleの側：gas/nittei/Code.gs。この端末に残すのは、合言葉（「覚えておく」のとき）だけ。
 import { api, apiUrl, GRADES, COLOR_CSS, PLACES, normPlace, parseTitle, titleOf, colorOf, gradeLabel, splitItems, withSundayKids, withU15, isKidsTitle, shortSlotItems, guessPreset, isShortYodoiko, dayInfo, cupOf, cupTimes, dropBusy, fitsItems, planTM, matchCounts, matchDays, tmSlotsOf, TM_GRADES, coachLineText, monthMatches, lineUrl, staleTmPlans, ymd, parseYmd, mdw, pad } from './lib/nittei.js';
-import { makePlanner, slotKey } from './lib/nittei-plan.js';
+import { makePlanner, slotKey, fixSlotYears } from './lib/nittei-plan.js';
 import { timeField } from './lib/time-input.js';
 import { TM_GRADES as TM_RULES, tmGradeFromYear, PLAYERS, playersText } from './lib/tm.js';
 import { teamField, bindPickers, rememberTeam } from './lib/team-memory.js';
@@ -139,7 +139,7 @@ export function renderNittei(host, ui) {
     let slots = [], note = '';
     try {
       const r = await call({ action: 'slots', month }, 'スプレッドシートを読んでいます…');
-      slots = r.slots; note = r.note || '';
+      slots = fixSlotYears(r.slots, month); note = r.note || '';
     } catch (err) { note = err.message; if (!err.badPass) console.error(err); }
     if (S.month !== month) return;
     S.slots = slots; S.slotNote = note;
