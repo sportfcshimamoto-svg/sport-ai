@@ -5,8 +5,8 @@
 // 入れたものは全部このスマホの中（localStorage）にだけ残る。機種変更にそなえて「控え」でファイルにできる。
 import {
   KINDS, GROUND_GRADES, MATCH_GRADES, TAGS, SLOTS, BUILTIN, THEMES, ABILITIES,
-  autoKind, wdOf, addDays, gradeHas, buildDay, dayText, themeOf, playerStats, ymd, parse,
-} from '../lib/coach.js';
+  autoKind, isHoliday, wdOf, addDays, gradeHas, buildDay, dayText, themeOf, playerStats, ymd, parse,
+} from '../lib/coach.js?v=20261206b';
 import { figureHtml } from '../lib/figure.js';
 
 const KEY = 'sport-coach:v1';
@@ -140,7 +140,7 @@ function drawDay(date) {
     <div class="eyebrow">${EN[kind]}${m.place ? ` · ${esc(m.place)}` : ''}</div>
     <div class="datebar">
       <button class="icon-btn" id="prev" aria-label="前の日">‹</button>
-      <label class="date"><span class="d-num">${mo}.${da}</span><span class="d-wd">${WD}<small>${wdOf(date)}曜日</small></span><input type="date" id="date" value="${date}"></label>
+      <label class="date"><span class="d-num">${mo}.${da}</span><span class="d-wd">${WD}<small>${wdOf(date)}曜日${isHoliday(date) ? "・祝日" : ""}</small></span><input type="date" id="date" value="${date}"></label>
       <button class="icon-btn" id="next" aria-label="次の日">›</button>
     </div>
     ${date !== today() ? '<button class="today-btn" id="today">きょうにもどる</button>' : ''}
