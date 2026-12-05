@@ -7,6 +7,7 @@ import {
   KINDS, GROUND_GRADES, MATCH_GRADES, TAGS, SLOTS, BUILTIN, THEMES, ABILITIES,
   autoKind, wdOf, addDays, gradeHas, buildDay, dayText, themeOf, playerStats, ymd, parse,
 } from '../lib/coach.js';
+import { figureHtml } from '../lib/figure.js';
 
 const KEY = 'sport-coach:v1';
 const $ = (s, el = document) => el.querySelector(s);
@@ -98,6 +99,9 @@ function drawDay(date) {
       <div class="body">
         <div class="cat">${esc(it.cat)}</div>
         <b class="name">${esc(dr.name)}${dr.id ? ' <span class="mine-badge">自分</span>' : ''}</b>
+      </div>
+      ${figureHtml(dr)}
+      <div class="body">
         <p class="how">${br(dr.how)}</p>
         ${dr.see ? `<div class="see"><em>見るところ</em>${esc(dr.see)}</div>` : ''}
         ${dr.q?.length ? `<div class="q"><em>問いかけ</em>${dr.q.map((p) => `「${esc(p)}」`).join('')}</div>` : ''}
