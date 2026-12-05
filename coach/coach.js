@@ -5,8 +5,9 @@
 // 入れたものは全部このスマホの中（localStorage）にだけ残る。機種変更にそなえて「控え」でファイルにできる。
 import {
   KINDS, GROUND_GRADES, MATCH_GRADES, TAGS, SLOTS, BUILTIN, THEMES, ABILITIES,
+  setStaff, staffPlan, BY,
   autoKind, isHoliday, wdOf, addDays, gradeHas, buildDay, dayText, themeOf, playerStats, ymd, parse,
-} from '../lib/coach.js?v=20261206b';
+} from '../lib/coach.js?v=20261206c';
 import { figureHtml } from '../lib/figure.js';
 
 const KEY = 'sport-coach:v1';
@@ -24,6 +25,24 @@ function load() {
   try { return { ...EMPTY(), ...(JSON.parse(localStorage.getItem(KEY) || 'null') || {}) }; } catch { return EMPTY(); }
 }
 let data = load();
+
+// ---------- AI社員のメニュー（app/coach/staff/。パソコンのAI社員が公開する） ----------
+// スマホに前の分を残しておき、開くたびに新しいのをとりにいく（電波がなくても前の分は出る）
+const STAFF_KEY = 'sport-coach:staff';
+try { setStaff(JSON.parse(localStorage.getItem(STAFF_KEY) || 'null')); } catch { /* なければ今までのメニュー */ }
+async function loadStaff() {
+  const get = (f) => fetch(`staff/${f}?t=${Date.now()}`, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  const [plan, days] = await Promise.all([get('plan.json'), get('days.json')]);
+  let old = {};
+  try { old = JSON.parse(localStorage.getItem(STAFF_KEY) || '{}') || {}; } catch { /* こわれていたら上書き */ }
+  const s = { plan: plan || old.plan || null, days: days || old.days || null };
+  const text = JSON.stringify(s);
+  if (text === JSON.stringify({ plan: old.plan || null, days: old.days || null })) return;
+  try { localStorage.setItem(STAFF_KEY, text); } catch { /* 入らなくても今回は出す */ }
+  setStaff(s);
+  // 書いているとちゅうなら、かき直さない（次に開いたときに出る）
+  if (!document.activeElement?.matches?.('input, textarea, select')) { const y = scrollY; route(); scrollTo(0, y); }
+}
 let saveTimer = 0;
 function save(now = false) {
   clearTimeout(saveTimer);
@@ -97,7 +116,7 @@ function drawDay(date) {
     <div class="item ${it.block}">
       <div class="time"><span class="no">${String(n).padStart(2, '0')}</span>${esc(it.start)}${it.end ? `<small>〜${esc(it.end)}</small>` : ''}</div>
       <div class="body">
-        <div class="cat">${esc(it.cat)}</div>
+        <div class="cat">${esc(it.cat)}${it.by ? ` <span class="by">${esc(BY[it.by] || it.by)}</span>` : ''}</div>
         <b class="name">${esc(dr.name)}${dr.id ? ' <span class="mine-badge">自分</span>' : ''}</b>
       </div>
       ${figureHtml(dr)}
@@ -126,7 +145,11 @@ function drawDay(date) {
   let no = 0;
   const rows = (list) => list.map((it) => row(it, it.block === 'rest' ? 0 : ++no)).join('');
   const sec = (en, ja, list) => `<section class="card menu"><div class="eyebrow">${en}</div><h2>${ja}</h2>${rows(list)}</section>`;
-  const sections = kind === 'gym'
+  const aiMenu = m.items.some((i) => String(i.key).startsWith('ai'));   // AI社員のメニューは時間の順に1つで出す
+  const span = m.items.filter((i) => /^\d/.test(i.start));
+  const sections = aiMenu
+    ? sec(kind === 'match' ? 'MATCH DAY' : 'TODAY\'S MENU', kind === 'match' ? 'アップと問いかけ' : `${span[0]?.start || ''}〜${span.at(-1)?.end || ''}　メニュー`, m.items)
+    : kind === 'gym'
     ? sec('COORDINATION', '18:15〜19:00　コーディネーション', time('a')) + sec('BALL TRAINING', '19:00〜19:45　ボール', time('b'))
     : kind === 'off' ? ''
     : kind === 'match' ? sec('MATCH DAY', 'アップと問いかけ', m.items)
@@ -151,18 +174,21 @@ function drawDay(date) {
 
   ${kind !== 'off' ? `
   <section class="card gold theme">
-    <div class="eyebrow">THEME OF THE MONTH <span class="step">${m.step}/4</span>${m.theme.mine ? ' <span class="mine-badge">自分で決めた</span>' : ''}</div>
+    <div class="eyebrow">THEME OF THE MONTH <span class="step">${m.step}/4</span>${m.theme.mine ? ' <span class="mine-badge">自分で決めた</span>' : m.theme.ai ? ' <span class="by">監督AI</span>' : ''}</div>
     <h2 class="theme-title">${esc(m.theme.title)}</h2>
     <p class="theme-q">「${esc(m.theme.problem)}」</p>
+    ${m.theme.ai && m.theme.aim ? `<p class="theme-aim">${esc(m.theme.aim)}</p>` : ''}
     <div class="ideal"><span class="eyebrow">PLAYER IDEAL</span><b>${esc(m.ideal.name)}</b></div>
     <a href="#themes" class="more">テーマを変える →</a>
   </section>
   <details class="card ways">
-    <summary><span class="eyebrow">COACHING WAY</span>コーチのやり方・きまり</summary>
+    <summary><span class="eyebrow">${m.ai && staffPlan()?.playModel ? 'PLAY MODEL' : 'COACHING WAY'}</span>${m.ai && staffPlan()?.playModel ? `プレイモデル「${esc(staffPlan().playModel.name || '')}」・きまり` : 'コーチのやり方・きまり'}</summary>
     ${m.ways.length ? `<ol>${m.ways.map((r) => `<li>${esc(r)}</li>`).join('')}</ol>` : ''}
     <ul class="rules">${m.rules.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
   </details>` : '<section class="card"><p class="hint">練習なしの日。メモと選手のことは書けます。ちがう日なら上で「体育館・グラウンド・試合」をえらんでください。</p></section>'}
 
+  ${m.note ? `<section class="card note"><div class="eyebrow">STAFF NOTE</div><p>${br(m.note)}</p></section>` : ''}
+  ${m.ai ? '<p class="hint staff-line">このメニューは AI社員（監督AI・トレーナーAI・コーチAI）が作りました。</p>' : ''}
   ${sections}
 
   ${kind !== 'off' ? `
@@ -298,6 +324,7 @@ function drawPlayer(id) {
   <section class="card">
     <a href="#players" class="link">← 選手の一覧</a>
     <div class="eyebrow">PLAYER REPORT</div><h2 class="big">${esc(p.name)} <small>${p.grade}年</small></h2>
+    ${(() => { const a = staffPlan()?.players?.[p.id]; return a ? `<div class="advice"><div class="eyebrow">監督AIから${a.updated ? `（${md(a.updated)}）` : ''}</div>${a.good ? `<p><em>よくなったところ</em>${esc(a.good)}</p>` : ''}${a.next ? `<p><em>次に見てあげること</em>${esc(a.next)}</p>` : ''}</div>` : ''; })()}
     <div class="seg" id="range">${[['', 'ぜんぶ'], ['3m', '3か月'], ['month', '今月']].map(([k, v]) => `<button class="chip${k === range ? ' on' : ''}" data-r="${k}">${v}</button>`).join('')}</div>
     <p class="hint">${st.days ? `${st.days}回分のメモ。` : 'まだメモがありません。「きょう」の画面の下でタップすると、ここにたまります。'}${top.length ? `いちばん多いのは「${esc(top[0][0])}」。` : ''}</p>
     <div class="bars">${TAGS.map((t) => `
@@ -421,10 +448,18 @@ function drawDrills(edit = null) {
 function drawThemes(editKey = null) {
   const t0 = parse(today().slice(0, 8) + '01');
   const months = Array.from({ length: 12 }, (_, i) => ymd(new Date(t0.getFullYear(), t0.getMonth() + i, 1)));
+  const pm = staffPlan()?.playModel;
   app.innerHTML = `
+  ${pm ? `<section class="card gold">
+    <div class="eyebrow">PLAY MODEL <span class="by">監督AI</span></div>
+    <h2>${esc(pm.name || 'プレイモデル')}</h2>
+    ${pm.summary ? `<p class="theme-q">${esc(pm.summary)}</p>` : ''}
+    ${pm.principles?.length ? `<ul class="rules">${pm.principles.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>` : ''}
+    ${pm.phases?.length ? `<div class="phases">${pm.phases.map((f) => `<div><b>${esc(f.name)}</b><span>${esc(f.aim)}</span></div>`).join('')}</div>` : ''}
+  </section>` : ''}
   <section class="card">
     <div class="eyebrow">SEASON PLAN</div><h2>月のテーマ（ゲームの問題）</h2>
-    <p class="hint">はじめは月ごとに決まったテーマ。変えたい月は「変える」で、ほかの月のテーマをえらぶか、自分で書けます。体育館・グラウンド・試合のメニューが全部そのテーマになります。</p>
+    <p class="hint">${pm ? '監督AIが決めたテーマ（なければ月ごとに決まったテーマ）。' : 'はじめは月ごとに決まったテーマ。'}変えたい月は「変える」で、ほかの月のテーマをえらぶか、自分で書けます。体育館・グラウンド・試合のメニューが全部そのテーマになります。</p>
   </section>
   ${months.map((ds) => {
     const key = ds.slice(0, 7);
@@ -474,7 +509,7 @@ function drawBackup() {
       <button class="btn main" id="bsave">控えをとる（ファイル）</button>
       <label class="btn sub">控えから戻す<input type="file" id="bload" accept=".json,application/json" hidden></label>
     </div>
-    <p class="hint">「控えをとる」で、ファイル（.json）ができます。iPhoneなら「ファイル」に保存するか、LINEの自分だけのトークやメールに送っておいてください。</p>
+    <p class="hint">「控えをとる」で、ファイル（.json）ができます。iPhoneなら「ファイル」→ OneDrive の「SPORTトレーニングの控え」に保存してください。監督AIがそれを読んで、選手ごとのアドバイスを返します（選手の名前は公開されません）。</p>
   </section>
   <section class="card">
     <div class="eyebrow">INSTALL</div><h2>ホーム画面に置く</h2>
@@ -531,3 +566,6 @@ window.addEventListener('hashchange', backupNudge);
 
 route();
 backupNudge();
+loadStaff();
+// ホーム画面からもどってきたときも、新しいメニューがないか見る
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') loadStaff(); });

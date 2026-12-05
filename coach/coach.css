@@ -275,3 +275,17 @@ body.has-nudge { padding-bottom: calc(130px + env(safe-area-inset-bottom)); }
   .d-num { font-size: 72px; }
   .card { padding: 24px; }
 }
+
+/* ---------- AI社員（監督AI・トレーナーAI・コーチAI）2026-12-06 ---------- */
+.by { display: inline-block; font-family: var(--font); font-size: 10.5px; font-weight: 700; letter-spacing: .04em; text-transform: none; color: #0f1a14; background: var(--pitch); border-radius: 6px; padding: 0 6px; vertical-align: 1px; margin-left: 4px; }
+.theme-aim { margin: 10px 0 0; font-size: 13.5px; color: var(--sub); }
+.card.note p { margin: 0; font-size: 14px; color: var(--sub); }
+.staff-line { margin: -4px 4px 12px; }
+.advice { margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--pitch-soft); border: 1px solid rgba(63, 191, 127, .3); }
+.advice .eyebrow { color: var(--pitch); }
+.advice p { margin: 6px 0 0; font-size: 14px; color: var(--text); }
+.advice em { display: inline-block; font-style: normal; font-size: 10.5px; font-weight: 800; border-radius: 6px; padding: 1px 7px; margin-right: 8px; background: var(--card-2); border: 1px solid var(--line-2); }
+.phases { display: grid; gap: 8px; margin-top: 14px; }
+.phases div { display: grid; gap: 2px; padding: 10px 12px; border-radius: 12px; background: var(--card-2); border: 1px solid var(--line); }
+.phases b { font-size: 14px; color: var(--gold-2); }
+.phases span { font-size: 13px; color: var(--sub); }
