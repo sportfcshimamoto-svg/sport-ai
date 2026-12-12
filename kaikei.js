@@ -2,7 +2,7 @@
 // コーチが立替を入れて領収書を送る → スプレッドシートとGoogleドライブに入る（Googleの側：gas/kaikei/Code.gs）
 // 代表・会計担当は月ごと・コーチごとの返金額を見る。運営役員はチェックする。
 // この端末に残すのは、合言葉（「覚えておく」のとき）と選んだ名前だけ。会計のデータは残さない。
-import { api, apiUrl, MONTHS, refundMonth, cutoffOf, cutoffText, lastClosedMonth, yen, todayYmd, parseYmd, md, prepareFile, lineText } from './lib/kaikei.js';
+import { api, apiUrl, MONTHS, refundMonth, cutoffOf, cutoffText, lastClosedMonth, yen, todayYmd, parseYmd, md, prepareFile, lineText, dupText } from './lib/kaikei.js';
 
 const KEY = 'sport-ai:kaikei:v1';
 const ROLE = { admin: '代表・会計担当', coach: 'コーチ', officer: '運営役員' };
@@ -368,8 +368,9 @@ export function renderKaikei(host, ui) {
     const entry = { ...f, who };
     try {
       const r = S.editing
-        ? await call({ action: 'update', id: S.editing, entry, keep: S.keep, files: S.files.map(strip) }, '送っています…')
-        : await call({ action: 'add', entry, files: S.files.map(strip) }, '送っています…');
+        ? await sendEntry({ action: 'update', id: S.editing, entry, keep: S.keep, files: S.files.map(strip) })
+        : await sendEntry({ action: 'add', entry, files: S.files.map(strip) });
+      if (!r) return;   // 同じものがあったので、送らなかった
       S.sent = r.entry;
       S.form = { ...emptyForm(), date: f.date };
       S.files = []; S.keep = []; S.editing = null;
@@ -379,6 +380,14 @@ export function renderKaikei(host, ui) {
     } catch (err) { fail(err); }
   }
   const strip = (x) => ({ name: x.name, mime: x.mime, b64: x.b64 });
+
+  /** 送る。同じもの（同じ人・同じ日・同じ金額、または同じ領収書の写真）がもう入っていたら聞く。やめたら null */
+  async function sendEntry(req) {
+    const r = await call({ ...req, checkDup: true }, '送っています…');
+    if (!r.dup) return r;
+    if (!confirm(dupText(r.dup))) { ui.toast('送るのをやめました'); return null; }
+    return call({ ...req, checkDup: true, force: true }, '送っています…');
+  }
 
   async function sendCollect(who, f) {
     const bad = [];
@@ -391,8 +400,9 @@ export function renderKaikei(host, ui) {
     const entry = { kind: 'collect', date: f.date, event: f.event, unit: f.unit, count: f.count, who };
     try {
       const r = S.editing
-        ? await call({ action: 'update', id: S.editing, entry, keep: [] }, '送っています…')
-        : await call({ action: 'add', entry }, '送っています…');
+        ? await sendEntry({ action: 'update', id: S.editing, entry, keep: [] })
+        : await sendEntry({ action: 'add', entry });
+      if (!r) return;   // 同じものがあったので、送らなかった
       S.sent = r.entry;
       S.form = { ...emptyForm('collect'), date: f.date };
       S.editing = null;
