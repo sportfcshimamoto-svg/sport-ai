@@ -203,6 +203,7 @@ async function renderDrafts(box, ui) {
         <button class="btn btn-sub" data-copy>📋 文をコピー</button>
         <button class="btn btn-sub" data-done>✓ 投稿した</button>
       </div>
+      <button type="button" class="ig-del" data-del>🗑 この下書きを削除</button>
     </article>`).join('')}`;
   box.querySelector('#ig-reload').addEventListener('click', () => { loaded.clear(); renderDrafts(box, ui); });
   setupUpload(box, ui);
@@ -214,6 +215,14 @@ async function renderDrafts(box, ui) {
     card.querySelector('[data-done]').addEventListener('click', async () => {
       try { await instaApi({ action: 'done', id }); ui.toast('投稿済みにしました'); loaded.delete(id); renderDrafts(box, ui); }
       catch (err) { ui.toast('できませんでした：' + err.message); }
+    });
+    // 2026年12月15日 本人「下書きを削除するボタンもつくっておいて」。Googleドライブのごみ箱へ入るだけ（30日は元にもどせる）
+    const delBtn = card.querySelector('[data-del]');
+    delBtn.addEventListener('click', async () => {
+      if (!confirm(`下書き「${card.querySelector('.ig-draft-head b').textContent}」を削除しますか？`)) return;
+      delBtn.disabled = true; delBtn.textContent = '削除しています…';
+      try { await instaApi({ action: 'delete', id }); ui.toast('下書きを削除しました'); loaded.delete(id); renderDrafts(box, ui); }
+      catch (err) { delBtn.disabled = false; delBtn.textContent = '🗑 この下書きを削除'; ui.toast('削除できませんでした：' + err.message); }
     });
     const sendBtn = card.querySelector('[data-send]');
     const sendLabel = sendBtn.textContent;
