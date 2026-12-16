@@ -126,7 +126,7 @@ export function renderHogosha(root, ui) {
   const onInput = (e) => {
     const i = e.target.dataset?.item;
     if (i != null) { S.items[+i] = e.target.value; update(); return; }
-    const f = e.target.dataset?.f; if (!f) return; S[f] = e.target.value; if (f === 'times' && e.type === 'change') drawFields(); update();
+    const f = e.target.dataset?.f; if (!f) return; S[f] = e.target.value; if (f === 'from' || f === 'to') S.about = ''; if (f === 'times' && e.type === 'change') drawFields(); update();
   };
   box.addEventListener('input', onInput);
   box.addEventListener('change', onInput);
