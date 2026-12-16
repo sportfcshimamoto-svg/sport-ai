@@ -2,7 +2,7 @@
 // タブを出すのは、Instagramタブの合言葉が入っている端末だけ（app.js の canSee）。
 // 入力はこの端末の中にだけ保存する。送るのは本人がLINEで。
 import { GRADES, PLACES, KINDS, WHATS, REASONS, TRIALS, TIMES, LASTS, GO_WHYS, WAIT_WHYS, TEMPLATES, DEFAULT_GREET, DEFAULT_CLOSE, newState, messageText, problems } from './lib/hogosha.js';
-import { fromWords, claudePrompt } from './lib/hogosha-words.js';
+import { fromWords, itemsFromWords, claudePrompt } from './lib/hogosha-words.js';
 import { timeField } from './lib/time-input.js';
 
 const KEY = 'sport-ai:hogosha:v1';
@@ -53,7 +53,7 @@ export function renderHogosha(root, ui) {
     place: () => text('place', `${S.kind === 'change' ? '変わったあとの場所' : '場所'} ${optional}`, '選ぶか、入力', 'hg-places'),
     bring: () => text('bring', `持ち物 ${optional}`, '例：ユニフォーム、飲み物'),
     reply: () => date('reply', `返事のしめきり ${optional}`),
-    items: () => `<div class="wide">${S.items.map((t, i) => `<div class="hg-item"><label for="hg-item-${i}">お知らせ ${i + 1}</label>${S.items.length > 1 ? `<button type="button" class="btn btn-sub btn-small" data-delitem="${i}">✕ 消す</button>` : ''}<textarea id="hg-item-${i}" data-item="${i}" rows="7">${esc(t)}</textarea></div>`).join('')}
+    items: () => `<div class="wide">${S.items.map((t, i) => `<div class="hg-item"><label for="hg-item-${i}">お知らせ ${i + 1}</label>${S.items.length > 1 ? `<button type="button" class="btn btn-sub btn-small" data-delitem="${i}">✕ 消す</button>` : ''}<textarea id="hg-item-${i}" data-item="${i}" rows="7" placeholder="キーワードでも、文でも。例：ビブス 返却 日曜まで">${esc(t)}</textarea><button type="button" class="btn btn-sub btn-small" data-makeitem="${i}">✨ キーワードを文にする</button></div>`).join('')}
       <p class="hint">2つ以上あれば、①②…と番号がつきます。型の「〇」は書きかえてください。</p>
       <div class="btn-row">${TEMPLATES.map((t) => `<button type="button" class="btn btn-sub btn-small" data-additem="${t.id}">${t.label}</button>`).join('')}</div></div>`,
   };
@@ -71,6 +71,8 @@ export function renderHogosha(root, ui) {
         <li>日曜 3年 TM 8時半集合 9-12時 緑地 持ち物 水筒</li>
         <li>明日 練習 場所変更 三小 10-12時</li>
         <li>土曜 1年 休み コーチ少ない サポーター協力</li>
+        <li>ビブス 洗って返す 日曜まで</li>
+        <li>2つ以上は、行をかえて入れると①②になります</li>
       </ul></details>
     <details id="hg-ai"><summary>こみ入ったお知らせは、Claudeに書いてもらう</summary>
       <p class="hint">上にキーワードを入れて押すと、たのむ文がコピーされて Claude がひらきます。貼りつけて送ると文ができるので、それをLINEへ。パソコンは動いていなくて大丈夫です。</p>
@@ -137,6 +139,14 @@ export function renderHogosha(root, ui) {
       const last = S.items.length - 1;
       if (body && !S.items[last].trim()) S.items[last] = body; else S.items.push(body);   // 空の欄があれば、そこに入れる
       drawFields();
+    } else if (e.target.closest('[data-makeitem]')) {
+      const i = +e.target.closest('[data-makeitem]').dataset.makeitem;
+      if (!S.items[i].trim()) { ui.toast('キーワードを入れてください'); return; }
+      if (/⚫|[。！]\s*(?:\n|$)/.test(S.items[i])) { ui.toast('もう文になっています'); return; }   // できた文を読み直すとくずれる
+      const r = itemsFromWords(S.items[i]);
+      S.items.splice(i, 1, ...r.items);
+      if (r.reply) S.reply = r.reply;
+      drawFields(); note(r.notes); ui.toast('文にしました。下の「できあがり」を見てください');
     } else if (e.target.closest('[data-delitem]')) {
       const i = +e.target.closest('[data-delitem]').dataset.delitem;
       if (S.items[i].trim() && !confirm(`お知らせ ${i + 1} を消します。よろしいですか？`)) return;
