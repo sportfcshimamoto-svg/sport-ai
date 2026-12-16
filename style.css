@@ -89,11 +89,6 @@ textarea { resize: vertical; min-height: 60px; }
 .inv-past { font-size: 12px; color: var(--muted); }
 .inv-del { margin-left: auto; }
 .inv-out { white-space: pre-wrap; word-break: break-word; background: #f3f8f3; border: 1px solid #cfe5cf; border-radius: 12px; padding: 14px 16px; font-family: inherit; font-size: 15px; line-height: 1.7; margin: 0 0 12px; }
-/* 保護者へ連絡タブ（hogosha.js） */
-.hg .kk-views { margin: 10px 0 16px; }
-.hg ul.hint { margin: 8px 0 0; padding-left: 1.3em; line-height: 1.9; }
-.hg a.btn { text-decoration: none; text-align: center; }
-.hg-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 /* 覚えたチームの整理 */
 .team-mgr { margin-top: 14px; font-size: 14px; }
 .team-mgr summary { cursor: pointer; color: var(--main-dark); font-weight: bold; }

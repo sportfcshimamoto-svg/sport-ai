@@ -7,7 +7,6 @@ import { buildCupPdfs, PDF_FILES, fileTag } from './lib/cup-pdf.js';
 import { pdfData } from './lib/pdf-page.js';
 import { writeZip } from './lib/zip.js';
 import { normTime, timeField } from './lib/time-input.js';
-import { savedPass } from './lib/insta-api.js';
 import { teamField, refreshPickers, bindPickers, rememberTeam, cityOf, teamManager, bindTeamManager } from './lib/team-memory.js';
 
 const KEY = 'sport-ai:v1';
@@ -413,16 +412,7 @@ let tt;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('show'), 2500); }
 
 // ---------- タブ ----------
-// 代表だけのタブ（2026年12月16日 本人の希望）：Instagramタブの合言葉が入っている端末にだけ出す。
-// 画面をかくすだけ（アプリのコードは公開されている）。人の名前などの秘密は、このタブのコードに書かないこと。
-const SECRET_TABS = ['hogosha'];
-const canSee = (name) => !SECRET_TABS.includes(name) || !!savedPass();
-function paintSecretTabs() {
-  SECRET_TABS.forEach((name) => { const b = $(`#tabs [data-tab="${name}"]`); if (b) b.hidden = !canSee(name); });
-}
 async function showTab(name) {
-  paintSecretTabs();
-  if (!canSee(name)) name = 'home';
   document.querySelectorAll('#tabs [data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
   if (name !== 'home') { try { localStorage.setItem(KEY + ':tab', name); } catch { /* なし */ } }
   window.scrollTo(0, 0);
@@ -436,9 +426,6 @@ async function showTab(name) {
     } else if (name === 'invite') {
       const { renderInvite } = await import('./invite.js');
       renderInvite($('#app'), { toast, download });
-    } else if (name === 'hogosha') {
-      const { renderHogosha } = await import('./hogosha.js');
-      renderHogosha($('#app'), { toast, download });
     } else if (name === 'insta') {
       const { renderInsta } = await import('./insta.js');
       renderInsta($('#app'), { toast, download });
@@ -485,7 +472,6 @@ const ICONS = {
   cup: '<path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3M12 14v4M8 20h8"/>',
   tm: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5l3.6 2.6-1.4 4.2H9.8l-1.4-4.2z"/><path d="M12 3.5v4M15.6 10.1l4-1.3M14.2 14.3l2.4 3.4M9.8 14.3l-2.4 3.4M8.4 10.1l-4-1.3"/>',
   invite: '<path d="M4 5.5h16a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 3.5V17.5H4A1.5 1.5 0 0 1 2.5 16V7A1.5 1.5 0 0 1 4 5.5z"/><path d="M7 10h10M7 13.5h6"/>',
-  hogosha: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><circle cx="17.5" cy="11" r="2.3"/><path d="M17.5 15.5a4 4 0 0 1 4 4.5"/>',
   insta: '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17" cy="7" r=".6" fill="currentColor"/>',
   kaikei: '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h4"/><path d="M16 3.5l-9 2.5"/>',
   nittei: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M8 14h2M12 14h2M16 14h.01M8 17h2M12 17h2"/>',
@@ -494,7 +480,6 @@ const MENU = [
   { tab: 'cup', en: 'TOURNAMENT', name: '大会（SPORT CUP）', desc: '要項・リーグ表・タイムスケジュール・掲示用・優秀選手賞・審判カードを、まとめてPDFに。' },
   { tab: 'tm', en: 'TRAINING MATCH', name: 'TM（練習試合）', desc: '相手・日にち・会場を入れるだけで、TMのお知らせがPDFで完成。' },
   { tab: 'invite', en: 'INVITATION', name: 'お誘い（LINE）', desc: '大会・TMのお誘いの文を、日にちや学年を選ぶだけで。たくさんの相手にLINEで送る。' },
-  { tab: 'hogosha', en: 'FOR PARENTS', name: '🔒 保護者へ連絡', desc: '中止・体験・入団・お知らせなどの文を作って、LINEで送る。代表の端末にだけ出ています。' },
   { tab: 'insta', en: 'INSTAGRAM', name: 'Instagram', desc: 'AI社員が作るインスタの下書き。自分で1本作ることもできる。' },
   { tab: 'kaikei', en: 'ACCOUNTING', name: '会計', desc: '立替の入力と、返金の一覧・チェック。' },
   { tab: 'nittei', en: 'SCHEDULE', name: '日程', desc: '日にちを選んで「いつものセット」を押すだけで、Googleカレンダーに練習の予定が入る。' },
@@ -503,8 +488,7 @@ const icon = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
 function renderHome() {
   let last = '';
   try { last = localStorage.getItem(KEY + ':tab') || ''; } catch { /* なし */ }
-  const menu = MENU.filter((m) => canSee(m.tab));
-  const lastItem = menu.find((m) => m.tab === last);
+  const lastItem = MENU.find((m) => m.tab === last);
   const now = new Date();
   const h = now.getHours();
   const hello = h < 5 ? 'おつかれさまです' : h < 11 ? 'おはようございます' : h < 18 ? 'こんにちは' : 'おつかれさまです';
@@ -551,7 +535,7 @@ function renderHome() {
   <section class="wrap mx-wrap">
     <div class="sec-head"><span class="sec-en">MENU</span><span class="sec-ja">きょうの仕事をえらぶ</span><span class="sec-line"></span></div>
     <div class="mx-grid">
-      ${menu.map((m, i) => `
+      ${MENU.map((m, i) => `
       <button class="mx" data-go="${m.tab}" style="--d:${i * 70}ms">
         <span class="mx-no">0${i + 1}</span>
         <span class="mx-ic">${icon(m.tab)}</span>
@@ -634,7 +618,6 @@ async function loadSecretary(list) {
 }
 
 $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b && !b.disabled) showTab(b.dataset.tab); });
-window.addEventListener('sport-ai:pass', paintSecretTabs);
 document.querySelector('.home-link').addEventListener('click', (e) => { e.preventDefault(); showTab('home'); });
 
 migrateOldYoukou();
