@@ -4,7 +4,7 @@
 import { instaDefaults, makeCaption, POINTS, pointOf, guessPoint } from './lib/insta.js';
 import './lib/insta-draw.js';   // globalThis.InstaDraw（AI社員の画像づくりと同じデザイン）
 import { writeZip } from './lib/zip.js';
-import { loadMedia, drawPreview, makeReel, unlock, loadFonts, planOf } from './lib/reel-maker.js';
+import { loadMedia, releaseMedia, drawPreview, makeReel, unlock, loadFonts, planOf } from './lib/reel-maker.js';
 import { instaApi, instaApiUrl, savedPass, savePass, fileOf, isVideo, sendVideo, loadVideo, VIDEO_MAX } from './lib/insta-api.js';
 
 const KEY = 'sport-ai:insta:v1';
@@ -170,16 +170,21 @@ export function renderInsta(root, ui) {
   $('#ig-reel-sound').addEventListener('change', (e) => { S.reelSound = e.target.checked; save(); dropReel(); mode(); });
 
   $('#ig-photo').addEventListener('change', async (e) => {
+    if ([...e.target.files].some((f) => /^video\//.test(f.type) || /\.(mov|mp4|m4v)$/i.test(f.name))) ui.toast('動画を読みこんでいます…');
     for (const f of [...e.target.files]) {
       if (photos.length >= MAX_PHOTOS) { ui.toast(`写真は${MAX_PHOTOS}枚までです`); break; }
-      try { const media = await loadMedia(f); photos.push({ url: media.url, img: media.kind === 'image' ? media.el : null, media, video: media.kind === 'video' }); }
+      try {
+        const media = await loadMedia(f);
+        media.onupdate = () => { renderThumbs(); };   // 動画の絵があとから来たら、見本を描き直す
+        photos.push({ url: media.url, img: media.kind === 'image' ? media.el : null, media, video: media.kind === 'video' });
+      }
       catch (err) { ui.toast(err.message); }
     }
     e.target.value = ''; dropReel(); renderThumbs();
   });
   $('#ig-thumbs').addEventListener('click', (e) => {
     const del = e.target.closest('[data-del]'), left = e.target.closest('[data-left]');
-    if (del) { const [p] = photos.splice(+del.dataset.del, 1); URL.revokeObjectURL(p.url); dropReel(); renderThumbs(); }
+    if (del) { const [p] = photos.splice(+del.dataset.del, 1); if (p.media) releaseMedia(p.media); else URL.revokeObjectURL(p.url); dropReel(); renderThumbs(); }
     if (left) { const i = +left.dataset.left; [photos[i - 1], photos[i]] = [photos[i], photos[i - 1]]; dropReel(); renderThumbs(); }
   });
 
