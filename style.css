@@ -533,3 +533,4 @@ body.is-home main { padding-bottom: calc(40px + env(safe-area-inset-bottom)); }
 .ig-check input { width: auto; }
 .ig-reel-info { text-align: center; }
 .ig-manual .drop small { display: block; font-weight: normal; }
+.ig-vbox { display: block; width: 100%; height: 100%; background: #000; }

@@ -415,6 +415,8 @@ function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.ad
 async function showTab(name) {
   document.querySelectorAll('#tabs [data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
   if (name !== 'home') { try { localStorage.setItem(KEY + ':tab', name); } catch { /* なし */ } }
+  // 2026-12-18 スマホがページを読み直しても、いまのタブにもどれるように（10分以内なら）
+  try { sessionStorage.setItem(KEY + ':now', JSON.stringify({ name, at: Date.now() })); } catch { /* なし */ }
   window.scrollTo(0, 0);
   document.body.classList.toggle('is-home', name === 'home');
   // スマホの上の帯（時計のところ）の色：トップは空色、ほかは今までの紫
@@ -621,4 +623,9 @@ $('#tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-
 document.querySelector('.home-link').addEventListener('click', (e) => { e.preventDefault(); showTab('home'); });
 
 migrateOldYoukou();
-showTab('home');
+showTab((() => {
+  try {
+    const t = JSON.parse(sessionStorage.getItem(KEY + ':now') || 'null');
+    return t && Date.now() - t.at < 600000 && document.querySelector(`#tabs [data-tab="${t.name}"]`) ? t.name : 'home';
+  } catch { return 'home'; }
+})());

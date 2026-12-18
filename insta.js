@@ -138,7 +138,7 @@ export function renderInsta(root, ui) {
 
   function renderThumbs() {
     $('#ig-thumbs').innerHTML = photos.map((p, i) => `<div class="ig-thumb">${p.video
-      ? `<video src="${p.url}#t=0.1" muted playsinline preload="metadata" aria-label="${i + 1}つ目（動画）"></video><span class="ig-vmark">🎬</span>`
+      ? `${p.media.thumb ? `<img src="${p.media.thumb}" alt="${i + 1}つ目（動画）">` : '<span class="ig-vbox"></span>'}<span class="ig-vmark">🎬</span>`
       : `<img src="${p.url}" alt="${i + 1}枚目"><span class="ig-no">${i + 1}</span>`}
       ${i ? `<button type="button" class="ig-left" data-left="${i}" aria-label="${i + 1}つ目を前へ">◀</button>` : ''}
       <button type="button" class="ig-x" data-del="${i}" aria-label="${i + 1}つ目を外す">✕</button></div>`).join('');
@@ -160,7 +160,13 @@ export function renderInsta(root, ui) {
   });
   $('#ig-point')?.addEventListener('change', (e) => { S.point = e.target.value; S.pointAuto = false; S.edited = false; update(); });
   $('#ig-caption').addEventListener('input', (e) => { S.caption = e.target.value; S.edited = true; save(); });
-  $('#ig-reel-text').addEventListener('input', (e) => { S.reelText = e.target.value; save(); dropReel(); mode(); loadFonts(e.target.value).then(drawReel); });
+  // 1文字ごとに描き直さない（iPhoneで重くなり、ページが読み直されてトップにもどった）。打ち終わって少ししてから
+  let typing;
+  $('#ig-reel-text').addEventListener('input', (e) => {
+    S.reelText = e.target.value; dropReel(); mode();
+    clearTimeout(typing);
+    typing = setTimeout(() => { save(); loadFonts(S.reelText).then(drawReel); }, 600);
+  });
   $('#ig-reel-sound').addEventListener('change', (e) => { S.reelSound = e.target.checked; save(); dropReel(); mode(); });
 
   $('#ig-photo').addEventListener('change', async (e) => {
