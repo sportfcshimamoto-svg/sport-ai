@@ -4,12 +4,14 @@
 import { instaDefaults, makeCaption, POINTS, pointOf, guessPoint } from './lib/insta.js';
 import './lib/insta-draw.js';   // globalThis.InstaDraw（AI社員の画像づくりと同じデザイン）
 import { writeZip } from './lib/zip.js';
+import { loadMedia, drawPreview, makeReel, unlock, loadFonts, planOf } from './lib/reel-maker.js';
 import { instaApi, instaApiUrl, savedPass, savePass, fileOf, isVideo, sendVideo, loadVideo, VIDEO_MAX } from './lib/insta-api.js';
 
 const KEY = 'sport-ai:insta:v1';
 const MAX_PHOTOS = 10;
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const photos = [];   // { url, img } タブを切りかえても消えないよう画面の外で持つ
+const photos = [];   // { url, img, media, video } タブを切りかえても消えないよう画面の外で持つ
+let reel = null;     // できたリール { file, url }
 
 let mascotPromise;
 const loadMascot = () => (mascotPromise = mascotPromise || new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = 'img/sporton.png'; }));
@@ -24,6 +26,9 @@ function specOf(S, index) {
   const quote = (S.voice || '').trim().replace(/^[「『]|[」』]$/g, '');
   return { layout: 'scene', pillar: pointOf(S.point).title, quote, quoteWho: (S.voiceWho || '').trim() };
 }
+// 2026年12月18日 本人「動画を入れたらすぐにリール」「キーワードを入れたらおしゃれな文字」。字が空なら、選んだテーマから入れる
+const reelTextOf = (S) => (S.reelText || '').trim() || (S.type === 'trial' ? '見学・無料体験、受付中。' : `めざすのは、${pointOf(S.point).title}`);
+const isReel = () => photos.some((p) => p.video);
 
 function drawPost(canvas, S, index, mascot) {
   globalThis.InstaDraw.draw(canvas, specOf(S, index), { photo: photos[index]?.img || null, mascot });
@@ -73,14 +78,22 @@ export function renderInsta(root, ui) {
       <div><label>対象</label><input type="text" id="ig-target" value="${esc(S.target)}" placeholder="例：年中さん〜小学6年生"></div>
       <div><label>日程</label><input type="text" id="ig-trial" value="${esc(S.trialDate)}" placeholder="例：土日祝の午前中"></div>`}
     </div>
-    <label class="drop">📷 写真をえらぶ（${MAX_PHOTOS}枚まで・なくてもOK）<input type="file" id="ig-photo" accept="image/*" multiple></label>
+    <label class="drop">📷 写真・🎬 動画をえらぶ（${MAX_PHOTOS}こまで・なくてもOK）<small>動画を入れると、そのままリールになります</small><input type="file" id="ig-photo" accept="image/*,video/*" multiple></label>
     <div class="ig-thumbs" id="ig-thumbs"></div>
+    <div class="ig-reel-inputs" id="ig-reel-inputs" hidden>
+      <label for="ig-reel-text">🎬 リールの字（キーワード）</label>
+      <textarea id="ig-reel-text" rows="4" placeholder="例：&#10;時間になったら、だれが集める？&#10;集めるのは、高学年。&#10;自分たちで、練習をスタート。">${esc(S.reelText)}</textarea>
+      <p class="hint">1行が1場面です。「、」の前が小さな字、うしろが大きな字になります。字は順番に出ます。チーム名は自動で入ります。</p>
+      <label class="ig-check"><input type="checkbox" id="ig-reel-sound" ${S.reelSound === false ? '' : 'checked'}> もとの音を入れる <small>（子どもの名前が聞こえるときは外す）</small></label>
+    </div>
   </section>
 
   <section>
-    <div class="ig-stage"><canvas id="ig-canvas" aria-label="投稿画像の見本"></canvas></div>
+    <div class="ig-stage"><canvas id="ig-canvas" aria-label="投稿画像の見本"></canvas><canvas id="ig-reel" class="ig-reel" aria-label="リールの見本" hidden></canvas><video id="ig-reel-out" class="ig-reel" controls playsinline hidden></video></div>
+    <p class="hint ig-reel-info" id="ig-reel-info" hidden></p>
     <textarea id="ig-caption" class="ig-caption" aria-label="投稿文"></textarea>
     <div class="btn-row">
+      <button class="btn btn-main" id="ig-make" hidden>🎬 リールを作る</button>
       ${canShare ? '<button class="btn btn-main" id="ig-send">📲 インスタへ送る</button>' : ''}
       <button class="btn ${canShare ? 'btn-sub' : 'btn-main'}" id="ig-save">⬇ 画像を保存</button>
       <button class="btn btn-sub" id="ig-copy">📋 文をコピー</button>
@@ -92,8 +105,29 @@ export function renderInsta(root, ui) {
 
   const canvas = $('#ig-canvas');
   let mascot = null;
-  const draw = () => drawPost(canvas, S, 0, mascot);
+  const reelCv = $('#ig-reel'), reelOut = $('#ig-reel-out');
+  let making = false;
+  const drawReel = () => { if (!making) drawPreview(reelCv, photos[0]?.media, reelTextOf(S)); };
+  const draw = () => { if (isReel()) drawReel(); else drawPost(canvas, S, 0, mascot); };
   loadMascot().then((m) => { mascot = m; draw(); });
+  loadFonts().then(() => { if (isReel()) drawReel(); });
+  // リールか写真かで、見せるものとボタンを切りかえる
+  function mode() {
+    const r = isReel();
+    canvas.hidden = r; $('#ig-reel-inputs').hidden = !r;
+    reelCv.hidden = !r || !!reel; reelOut.hidden = !r || !reel;
+    $('#ig-make').hidden = !r || !!reel;
+    for (const id of ['#ig-send', '#ig-save']) { const b = $(id); if (b) b.hidden = r && !reel; }
+    $('#ig-save').textContent = r ? '⬇ リールを保存' : '⬇ 画像を保存';
+    const info = $('#ig-reel-info');
+    if (r) {
+      const sec = planOf(photos.map((p) => p.media)).total;
+      info.hidden = false;
+      info.textContent = reel ? `できました（${Math.round(reel.seconds)}秒）。▶で見て、よければ送ってください。字を変えたら、もう一度作れます。`
+        : `約${Math.round(sec)}秒のリールになります。作るのに同じくらい時間がかかります（そのあいだ画面を閉じないでください）。`;
+    } else info.hidden = true;
+  }
+  const dropReel = () => { if (reel) { URL.revokeObjectURL(reel.url); reel = null; reelOut.removeAttribute('src'); } };
 
   function update() {
     if (!S.edited) { S.caption = makeCaption(S); $('#ig-caption').value = S.caption; }
@@ -103,9 +137,12 @@ export function renderInsta(root, ui) {
   }
 
   function renderThumbs() {
-    $('#ig-thumbs').innerHTML = photos.map((p, i) => `<div class="ig-thumb"><img src="${p.url}" alt="${i + 1}枚目"><span class="ig-no">${i + 1}</span>
-      <button type="button" class="ig-x" data-del="${i}" aria-label="${i + 1}枚目を外す">✕</button></div>`).join('');
-    draw();
+    $('#ig-thumbs').innerHTML = photos.map((p, i) => `<div class="ig-thumb">${p.video
+      ? `<video src="${p.url}#t=0.1" muted playsinline preload="metadata" aria-label="${i + 1}つ目（動画）"></video><span class="ig-vmark">🎬</span>`
+      : `<img src="${p.url}" alt="${i + 1}枚目"><span class="ig-no">${i + 1}</span>`}
+      ${i ? `<button type="button" class="ig-left" data-left="${i}" aria-label="${i + 1}つ目を前へ">◀</button>` : ''}
+      <button type="button" class="ig-x" data-del="${i}" aria-label="${i + 1}つ目を外す">✕</button></div>`).join('');
+    mode(); draw();
   }
 
   async function guarded(fn) { try { await fn(); } catch (err) { if (err?.name !== 'AbortError') { console.error(err); ui.toast('できませんでした：' + err.message); } } }
@@ -123,29 +160,56 @@ export function renderInsta(root, ui) {
   });
   $('#ig-point')?.addEventListener('change', (e) => { S.point = e.target.value; S.pointAuto = false; S.edited = false; update(); });
   $('#ig-caption').addEventListener('input', (e) => { S.caption = e.target.value; S.edited = true; save(); });
+  $('#ig-reel-text').addEventListener('input', (e) => { S.reelText = e.target.value; save(); dropReel(); mode(); loadFonts(e.target.value).then(drawReel); });
+  $('#ig-reel-sound').addEventListener('change', (e) => { S.reelSound = e.target.checked; save(); dropReel(); mode(); });
 
   $('#ig-photo').addEventListener('change', async (e) => {
     for (const f of [...e.target.files]) {
       if (photos.length >= MAX_PHOTOS) { ui.toast(`写真は${MAX_PHOTOS}枚までです`); break; }
-      const url = URL.createObjectURL(f);
-      try { photos.push({ url, img: await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; }) }); }
-      catch { URL.revokeObjectURL(url); ui.toast(`${f.name} は読み込めませんでした`); }
+      try { const media = await loadMedia(f); photos.push({ url: media.url, img: media.kind === 'image' ? media.el : null, media, video: media.kind === 'video' }); }
+      catch (err) { ui.toast(err.message); }
     }
-    e.target.value = ''; renderThumbs();
+    e.target.value = ''; dropReel(); renderThumbs();
   });
   $('#ig-thumbs').addEventListener('click', (e) => {
-    const del = e.target.closest('[data-del]');
-    if (del) { const [p] = photos.splice(+del.dataset.del, 1); URL.revokeObjectURL(p.url); renderThumbs(); }
+    const del = e.target.closest('[data-del]'), left = e.target.closest('[data-left]');
+    if (del) { const [p] = photos.splice(+del.dataset.del, 1); URL.revokeObjectURL(p.url); dropReel(); renderThumbs(); }
+    if (left) { const i = +left.dataset.left; [photos[i - 1], photos[i]] = [photos[i], photos[i - 1]]; dropReel(); renderThumbs(); }
+  });
+
+  $('#ig-make').addEventListener('click', () => {
+    if (making) return;
+    const media = photos.map((p) => p.media), sound = S.reelSound !== false, btn = $('#ig-make');
+    unlock(media, sound);   // 押したその場で（スマホの決まり）
+    making = true; btn.disabled = true;
+    guarded(async () => {
+      try {
+        const r = await makeReel(reelCv, media, { text: reelTextOf(S), sound, onProgress: (v) => { btn.textContent = `作っています… ${Math.round(v * 100)}%`; } });
+        const day = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+        const file = new File([r.blob], `sport_reel_${day}.${r.ext}`, { type: r.type });
+        reel = { file, url: URL.createObjectURL(file), seconds: r.seconds };
+        reelOut.src = reel.url;
+        ui.toast('リールができました');
+      } finally { making = false; btn.disabled = false; btn.textContent = '🎬 リールを作る'; mode(); if (!reel) drawReel(); }
+    });
   });
 
   $('#ig-copy').addEventListener('click', () => copy($('#ig-caption').value, ui, '投稿文をコピーしました'));
   $('#ig-send')?.addEventListener('click', () => guarded(async () => {
+    if (isReel()) {
+      if (!reel) return;
+      if (!navigator.canShare({ files: [reel.file] })) throw new Error('この端末では送れません。「リールを保存」を使ってください');
+      await copy($('#ig-caption').value, ui, '投稿文をコピーしました。インスタで貼りつけてください');
+      await navigator.share({ files: [reel.file] });
+      return;
+    }
     const files = (await exportImages(S)).map((it) => new File([it.blob], it.name, { type: 'image/jpeg' }));
     if (!navigator.canShare({ files })) throw new Error('この端末では送れません。「画像を保存」を使ってください');
     await copy($('#ig-caption').value, ui, '投稿文をコピーしました。インスタで貼りつけてください');
     await navigator.share({ files });
   }));
   $('#ig-save').addEventListener('click', () => guarded(async () => {
+    if (isReel()) { if (reel) ui.download(reel.file.name, await bytesOf(reel.file)); return; }
     const items = await exportImages(S);
     if (items.length === 1) ui.download(items[0].name, await bytesOf(items[0].blob));
     else { const files = {}; for (const it of items) files[it.name] = await bytesOf(it.blob); ui.download(items[0].name.replace(/_1\.jpg$/, '.zip'), await writeZip(files)); }
