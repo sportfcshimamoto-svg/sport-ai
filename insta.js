@@ -84,6 +84,8 @@ export function renderInsta(root, ui) {
       <label for="ig-reel-text">🎬 リールの字（キーワード）</label>
       <textarea id="ig-reel-text" rows="4" placeholder="例：&#10;時間になったら、だれが集める？&#10;集めるのは、高学年。&#10;自分たちで、練習をスタート。">${esc(S.reelText)}</textarea>
       <p class="hint">1行が1場面です。「、」の前が小さな字、うしろが大きな字になります。字は順番に出ます。チーム名は自動で入ります。</p>
+      <label for="ig-reel-len">リールの長さ</label>
+      <select id="ig-reel-len">${[['auto', 'おまかせ（約15秒・1本ずつ短く）'], ['30', '約30秒'], ['60', '約60秒'], ['full', '動画をそのまま（ぜんぶ使う）']].map(([v, t]) => `<option value="${v}" ${(S.reelLen || 'auto') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>
       <label class="ig-check"><input type="checkbox" id="ig-reel-sound" ${S.reelSound === false ? '' : 'checked'}> もとの音を入れる <small>（子どもの名前が聞こえるときは外す）</small></label>
     </div>
   </section>
@@ -121,7 +123,7 @@ export function renderInsta(root, ui) {
     $('#ig-save').textContent = r ? '⬇ リールを保存' : '⬇ 画像を保存';
     const info = $('#ig-reel-info');
     if (r) {
-      const sec = planOf(photos.map((p) => p.media)).total;
+      const sec = planOf(photos.map((p) => p.media), S.reelLen || 'auto').total;
       info.hidden = false;
       info.textContent = reel ? `できました（${Math.round(reel.seconds)}秒）。▶で見て、よければ送ってください。字を変えたら、もう一度作れます。`
         : `約${Math.round(sec)}秒のリールになります。作るのに同じくらい時間がかかります（そのあいだ画面を閉じないでください）。`;
@@ -167,6 +169,7 @@ export function renderInsta(root, ui) {
     clearTimeout(typing);
     typing = setTimeout(() => { save(); loadFonts(S.reelText).then(drawReel); }, 600);
   });
+  $('#ig-reel-len').addEventListener('change', (e) => { S.reelLen = e.target.value; save(); dropReel(); mode(); });
   $('#ig-reel-sound').addEventListener('change', (e) => { S.reelSound = e.target.checked; save(); dropReel(); mode(); });
 
   $('#ig-photo').addEventListener('change', async (e) => {
@@ -195,7 +198,7 @@ export function renderInsta(root, ui) {
     making = true; btn.disabled = true;
     guarded(async () => {
       try {
-        const r = await makeReel(reelCv, media, { text: reelTextOf(S), sound, onProgress: (v) => { btn.textContent = `作っています… ${Math.round(v * 100)}%`; } });
+        const r = await makeReel(reelCv, media, { text: reelTextOf(S), sound, length: S.reelLen || 'auto', onProgress: (v) => { btn.textContent = `作っています… ${Math.round(v * 100)}%`; } });
         const day = new Date().toISOString().slice(0, 10).replace(/-/g, '');
         const file = new File([r.blob], `sport_reel_${day}.${r.ext}`, { type: r.type });
         reel = { file, url: URL.createObjectURL(file), seconds: r.seconds };
