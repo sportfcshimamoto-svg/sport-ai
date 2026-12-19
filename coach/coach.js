@@ -12,7 +12,7 @@ import {
 } from '../lib/coach.js?v=20261206d';
 import { figureHtml } from '../lib/figure.js';
 import { api as nitteiApi } from '../lib/nittei.js';
-import { initRecord } from './record.js?v=20261219';
+import { initRecord } from './record.js?v=20261219b';
 
 const KEY = 'sport-coach:v1';
 const $ = (s, el = document) => el.querySelector(s);
@@ -24,7 +24,7 @@ const today = () => ymd(new Date());
 const md = (date) => { const [, m, d] = date.split('-').map(Number); return `${m}/${d}（${wdOf(date)}）`; };
 
 // ---------- 保存 ----------
-const EMPTY = () => ({ v: 1, games: [], days: {}, players: [], drills: [], hidden: [], themes: {}, coachThemes: {}, lastGround: '45', lastMatch: '4', backupAt: '' });
+const EMPTY = () => ({ v: 1, games: [], trains: [], days: {}, players: [], drills: [], hidden: [], themes: {}, coachThemes: {}, lastGround: '45', lastMatch: '4', backupAt: '' });
 function load() {
   try { return { ...EMPTY(), ...(JSON.parse(localStorage.getItem(KEY) || 'null') || {}) }; } catch { return EMPTY(); }
 }
@@ -126,10 +126,11 @@ async function share(text) {
 const app = $('#app');
 function route() {
   const [name, arg] = (location.hash.slice(1) || 'games').split('/');
-  $$('.nav a').forEach((a) => a.classList.toggle('on', a.dataset.p === (({ player: 'players', game: 'games', drills: 'day', memos: 'day' })[name] || name)));
+  $$('.nav a').forEach((a) => a.classList.toggle('on', a.dataset.p === (({ player: 'players', game: 'games', train: 'games', drills: 'day', memos: 'day' })[name] || name)));
   window.scrollTo(0, 0);
   if (name === 'games') return rec.drawGames();
   if (name === 'game') return rec.drawGame(decodeURIComponent(arg || ''));
+  if (name === 'train') return rec.drawTrain(decodeURIComponent(arg || ''));
   if (name === 'players') return rec.drawPlayers();
   if (name === 'player') return rec.drawPlayer(decodeURIComponent(arg || ''));
   if (name === 'drills') return drawDrills();
@@ -203,7 +204,7 @@ function drawDay(date) {
     ${kind === 'match' ? `<input id="opp" class="opp" placeholder="対戦相手（書かなくてもOK）" value="${esc(d.opp || '')}">` : ''}
   </section>
 
-  ${kind === 'match' ? '<button class="btn main wide" id="rec">この試合を記録する</button>' : ''}
+  ${kind === 'match' ? '<button class="btn main wide" id="rec">この試合を記録する</button>' : kind === 'off' ? '' : '<button class="btn main wide" id="trec">この練習をノートする</button>'}
   ${kind !== 'off' ? `
   ${themeCard(m, date)}
   <details class="card ways">
@@ -268,6 +269,7 @@ function drawDay(date) {
     tidy(date); save();
     $('#saved').textContent = '残しました';
   };
+  $('#trec')?.addEventListener('click', () => rec.newTrain({ date, kind, grades: kind === 'gym' ? ['1', '2', '3', '4', '5', '6'] : m.grade.split('') }));
   $('#rec')?.addEventListener('click', () => {
     const g = data.games.find((x) => x.date === date && x.grades.includes(m.grade));
     if (g) go('game/' + g.id); else rec.newGame({ date, grades: [m.grade], opp: d.opp || '' });
@@ -276,15 +278,17 @@ function drawDay(date) {
 
 // ================= メモの一覧 =================
 function drawMemos() {
-  const list = Object.entries(data.days).filter(([, d]) => d.memo).sort(([a], [b]) => (a < b ? 1 : -1));
+  const list = [
+    ...Object.entries(data.days).filter(([, d]) => d.memo).map(([date, d]) => ({ date, memo: d.memo, href: `day/${date}`, sub: `${KINDS[d.kind || autoKind(date)]}${d.grade ? '・' + (GROUND_GRADES[d.grade] || MATCH_GRADES[d.grade] || '') : ''}${d.opp ? '・vs ' + d.opp : ''}` })),
+    ...data.trains.filter((t) => t.memo).map((t) => ({ date: t.date, memo: t.memo, href: `train/${t.id}`, sub: `${rec.trainName(t)}・${t.grades.join(',')}年` })),
+  ].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
   app.innerHTML = `
   <section class="card">
     <div class="eyebrow">NOTES</div><h2>メモの一覧</h2>
-    ${list.length ? list.map(([date, d]) => `
-      <a class="memo" href="#day/${date}">
-        <div><b>${md(date)}</b> <small>${KINDS[d.kind || autoKind(date)]}${d.grade ? '・' + (GROUND_GRADES[d.grade] || MATCH_GRADES[d.grade] || '') : ''}${d.opp ? '・vs ' + esc(d.opp) : ''}</small></div>
-        <p>${br(d.memo)}</p>
-      </a>`).join('') : '<p class="hint">まだメモがありません。「きょう」の下でメモを書くと、ここに日にち順にならびます。</p>'}
+    ${list.length ? list.map((x) => `
+      <a class="memo" href="#${x.href}">
+        <div><b>${md(x.date)}</b> <small>${esc(x.sub)}</small></div>
+        <p>${br(x.memo)}</p>      </a>`).join('') : '<p class="hint">まだメモがありません。「きょう」の下でメモを書くと、ここに日にち順にならびます。</p>'}
   </section>`;
 }
 
@@ -487,7 +491,7 @@ function drawBackup() {
   app.innerHTML = `
   <section class="card">
     <div class="eyebrow">BACKUP</div><h2>控え（機種変更・消えたとき用）</h2>
-    <p>入れたもの（試合 ${data.games.length}つ・選手 ${data.players.length}人・自分の練習 ${data.drills.length}こ・テーマ ${Object.keys(data.coachThemes || {}).length}か月）は、<b>このスマホの中だけ</b>に残っています。</p>
+    <p>入れたもの（試合 ${data.games.length}つ・練習 ${data.trains.length}回・選手 ${data.players.length}人・自分の練習 ${data.drills.length}こ・テーマ ${Object.keys(data.coachThemes || {}).length}か月）は、<b>このスマホの中だけ</b>に残っています。</p>
     <p class="hint">${data.backupAt ? `最後に控えをとった日：${md(data.backupAt)}（${ago}日前）` : 'まだ控えをとっていません。'} 月に1回くらい、とっておくと安心です。</p>
     <div class="btn-row">
       <button class="btn main" id="bsave">控えをとる（ファイル）</button>
@@ -525,13 +529,13 @@ function drawBackup() {
     try {
       const v = JSON.parse(await f.text());
       if (!v || typeof v !== 'object' || !v.days || !Array.isArray(v.players)) throw new Error('form');
-      if (!confirm(`控え（試合${(v.games || []).length}つ・選手${v.players.length}人）に入れかえますか？今このスマホに入っているものは、控えの中身になります。`)) return;
+      if (!confirm(`控え（試合${(v.games || []).length}つ・練習${(v.trains || []).length}回・選手${v.players.length}人）に入れかえますか？今このスマホに入っているものは、控えの中身になります。`)) return;
       data = { ...EMPTY(), ...v };
       save(true); toast('控えから戻しました'); drawBackup();
     } catch { toast('このファイルは読めませんでした'); }
   };
   $('#bclear').onclick = () => {
-    if (!confirm('試合・メモ・選手・自分の練習・テーマを全部消しますか？もどせません。先に控えをとってください。')) return;
+    if (!confirm('試合・練習・メモ・選手・自分の練習・テーマを全部消しますか？もどせません。先に控えをとってください。')) return;
     if (!confirm('本当に全部消しますか？')) return;
     data = EMPTY(); save(true); toast('消しました'); drawBackup();
   };
@@ -540,9 +544,9 @@ function drawBackup() {
 
 // 控えが30日以上ないとき、下にそっと出す
 function backupNudge() {
-  const has = data.games.length || data.players.length || Object.keys(data.days).length || data.drills.length;
+  const has = data.games.length || data.trains.length || data.players.length || Object.keys(data.days).length || data.drills.length;
   const old = !data.backupAt || (new Date(today()) - new Date(data.backupAt)) / 86400000 > 30;
-  const here = /^#(backup|game\/)/.test(location.hash);   // 試合の記録中はじゃまをしない
+  const here = /^#(backup|game\/|train\/)/.test(location.hash);   // 試合の記録中はじゃまをしない
   $('#nudge').hidden = !(has && old && !here);
   document.body.classList.toggle('has-nudge', !!(has && old && !here));
 }

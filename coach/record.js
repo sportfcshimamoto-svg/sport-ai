@@ -3,10 +3,10 @@
 // まねた考え方：SubTime（出場時間を自動で数える・あとからも直せる）、Coach Caddie（得点・アシスト・時間）、Touchline Studio（同じことばで成長を見る）、JFA（8人制は全員に出場の機会を）
 // 結果（点数）は残すが、小さく出す。点とりの順位は作らない。名前はこのスマホの中だけ
 import {
-  GAME_KINDS, FORMS, SKILLS, gameDefaults, slotsOf, totalSec, clockSec, isRunning, periodOf, periodName, sorted,
+  GAME_KINDS, TRAIN_KINDS, FORMS, SKILLS, gameDefaults, slotsOf, totalSec, clockSec, isRunning, periodOf, periodName, sorted,
   timeline, scoreOf, mins, playerRecord,
-} from '../lib/record.js?v=20261219';
-import { addDays, gradeHas, playerStats, staffPlan, myTheme, themeGradeOf } from '../lib/coach.js?v=20261206d';
+} from '../lib/record.js?v=20261219b';
+import { FRIDAY, autoKind, addDays, gradeHas, playerStats, staffPlan, myTheme, themeGradeOf } from '../lib/coach.js?v=20261206d';
 import { IDEALS } from '../lib/training.js';
 import { isMatchTitle, matchGrades, matchInfo } from '../lib/nittei.js';
 
@@ -21,11 +21,13 @@ const clockText = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${Strin
 const CAL_KEY = 'sport-coach:cal';
 
 export function initRecord({ getData, save, toast, go, today, md, uid, app, askHtml, api, hasPass }) {
-  const D = () => { const d = getData(); d.games ||= []; return d; };
+  const D = () => { const d = getData(); d.games ||= []; d.trains ||= []; return d; };
   const nameOf = (id) => D().players.find((p) => p.id === id)?.name || (id ? '（消した選手）' : 'あき');
   const gameOf = (id) => D().games.find((g) => g.id === id);
   let ui = {};          // { game, step, sel, goal, open, info } いま見ている試合の、画面だけのこと
   let ticker = 0;
+  let noteGrade = '';   // ノートの一覧でえらんだ学年（'' はぜんぶ）
+  const monthThemes = (g) => [...new Set(g.grades.filter((x) => gradeHas('145', x)).map((x) => myTheme(D(), g.date.slice(0, 7), themeGradeOf(x))).filter(Boolean))];
 
   // ---------- 予定（Googleカレンダーの試合。合言葉を覚えているスマホだけ） ----------
   let cal = [];
@@ -84,44 +86,200 @@ export function initRecord({ getData, save, toast, go, today, md, uid, app, askH
     const s = scoreOf(g);
     const played = Object.keys(timeline(g).sec).length;
     return `<a class="memo" href="#game/${g.id}">
-      <div><b>${md(g.date)}</b> <small>${gameGrades(g)}・${GAME_KINDS[g.kind]}</small>${g.done ? '' : ' <span class="draft">とちゅう</span>'}</div>
+      <div><b>${md(g.date)}</b> <small>${gameGrades(g)}・${GAME_KINDS[g.kind]}</small> <span class="tr-badge g">試合</span>${g.done ? '' : ' <span class="draft">とちゅう</span>'}</div>
       <p class="vs">vs ${esc(g.opp || '（相手の名前なし）')}<span class="res">${g.done ? `${s.us}-${s.them}` : ''}</span></p>
       <p class="sub-line">出た選手 ${played}人・ふりかえり ${g.squad.filter((id) => hasNote(g.notes[id])).length}／${g.squad.length}人</p></a>`;
   }
   function drawGames() {
     clearInterval(ticker);
     const d = D();
-    const list = d.games.map((g, i) => [g, i]).sort(([a, i], [b, j]) => (a.date === b.date ? j - i : a.date < b.date ? 1 : -1)).map(([g]) => g);
-    const open = list.filter((g) => !g.done), done = list.filter((g) => g.done);
+    const list = [...d.games];
+    const open = list.filter((g) => !g.done).sort((a, b) => (a.date < b.date ? 1 : -1));
     const todo = plans().filter((p) => !d.games.some((g) => g.date === p.date && g.grades.some((x) => p.grades.includes(x))));
+    // おわった試合と練習を、日にちの新しい順に（同じ日は、あとで作ったものが上）
+    const all = [...list.filter((g) => g.done), ...d.trains].sort((a, b) => (a.date === b.date ? (a.id < b.id ? 1 : -1) : a.date < b.date ? 1 : -1));
+    const used = GRADES.filter((x) => all.some((r) => r.grades.includes(x)));
+    if (!used.includes(noteGrade)) noteGrade = '';
     const months = {};
-    for (const g of done) (months[g.date.slice(0, 7)] ||= []).push(g);
+    for (const r of all) if (!noteGrade || r.grades.includes(noteGrade)) (months[r.date.slice(0, 7)] ||= []).push(r);
+    const count = (rs) => { const t = rs.filter(isTrain).length; return [rs.length - t ? `${rs.length - t}試合` : '', t ? `練習${t}回` : ''].filter(Boolean).join('・'); };
     app.innerHTML = `
-    <section class="hero"><div class="eyebrow">MATCH NOTE</div><h1>試合の記録</h1>
-      <button class="btn main wide" id="gnew">＋ 試合を記録する</button></section>
-    ${d.players.length ? '' : '<a class="card ask" href="#players"><span class="eyebrow">はじめに</span><b>選手の名前を入れてください</b><small>名前をまとめて貼りつけられます →</small></a>'}
+    <section class="hero"><div class="eyebrow">PLAYER NOTE</div><h1>ノート</h1>
+      <div class="new2"><button class="btn main" id="gnew">＋ 試合</button><button class="btn main" id="tnew">＋ 練習</button></div></section>
+    ${d.players.length ? '' : '<a class="card ask" href="#players"><span class="eyebrow">はじめに</span><b>選手の名前を入れてください</b><small>学年ごとに、名前をまとめて貼りつけられます →</small></a>'}
     ${open.length ? `<section class="card gold"><div class="eyebrow">IN PROGRESS</div><h2>とちゅうの試合</h2>${open.map(gameRow).join('')}</section>` : ''}
-    ${todo.length ? `<section class="card"><div class="eyebrow">SCHEDULE</div><h2>予定から記録する <small>前後2週間</small></h2>
+    ${todo.length ? `<section class="card"><div class="eyebrow">SCHEDULE</div><h2>予定から記録する <small>前後2週間の試合</small></h2>
       ${todo.map((p, i) => `<button class="plan" data-i="${i}"><b>${md(p.date)}${p.date === today() ? ' <span class="draft">きょう</span>' : ''}</b><span>${esc(p.title)}</span></button>`).join('')}</section>` : ''}
-    ${Object.entries(months).map(([m, gs]) => `<section class="card"><div class="eyebrow">${m.replace('-', '.')}</div><h2>${Number(m.slice(5))}月 <small>${gs.length}試合</small></h2>${gs.map(gameRow).join('')}</section>`).join('')}
-    ${list.length ? '' : '<p class="hint">試合を記録すると、ここにならびます。試合中に使っても、あとから入れてもOKです。</p>'}
+    ${used.length > 1 ? `<div class="seg tight" id="ngrades">${['', ...used].map((x) => `<button class="chip${x === noteGrade ? ' on' : ''}" data-g="${x}">${x ? `${x}年` : 'ぜんぶ'}</button>`).join('')}</div>` : ''}
+    ${Object.entries(months).map(([m, rs]) => `<section class="card"><div class="eyebrow">${m.replace('-', '.')}</div><h2>${Number(m.slice(5))}月 <small>${count(rs)}</small></h2>${rs.map((r) => (isTrain(r) ? trainRow(r) : gameRow(r))).join('')}</section>`).join('')}
+    ${list.length || d.trains.length ? '' : '<p class="hint">試合や練習をノートすると、ここにならびます。その場で書いても、あとから書いてもOKです。</p>'}
     ${askHtml()}`;
     $('#gnew').onclick = () => newGame();
+    $('#tnew').onclick = () => newTrain();
     $$('.plan').forEach((b) => b.onclick = () => newGame(todo[b.dataset.i]));
+    $$('#ngrades .chip').forEach((b) => b.onclick = () => { const y = scrollY; noteGrade = b.dataset.g; drawGames(); scrollTo(0, y); });
+  }
+
+  // ================= 練習のノート =================
+  // 2026-12-19 本人「練習もノートできるようにして」。試合と同じことばで書くので、成長のグラフに合わせて入る
+  const isTrain = (r) => !('events' in r);
+  const gradeOfP = (id) => String(Math.min(7, Number(D().players.find((p) => p.id === id)?.grade) || 0));
+  const trainName = (t) => `${t.kind === 'other' ? '' : TRAIN_KINDS[t.kind] || ''}練習`;
+  const inGrades = (grades) => D().players.filter((p) => grades.includes(String(p.grade))).map((p) => p.id);
+  function trainRow(t) {
+    const n = t.squad.filter((id) => hasNote(t.notes[id])).length;
+    return `<a class="memo" href="#train/${t.id}">
+      <div><b>${md(t.date)}</b> <small>${gameGrades(t)}</small> <span class="tr-badge">練習</span></div>
+      <p class="vs">${trainName(t)}</p>
+      ${t.memo ? `<p class="clip">${esc(t.memo)}</p>` : ''}
+      <p class="sub-line">来た選手 ${t.squad.length}人・書いた選手 ${n}人</p></a>`;
+  }
+  /** 練習のノートを作る。「練習」の画面からは日にち・場所・学年つき（同じ日・同じ学年のノートがあれば、それをひらく） */
+  function newTrain(o = {}) {
+    const d = D(), date = o.date || today();
+    const same = d.trains.filter((t) => t.date === date);
+    const hit = (gs) => same.find((t) => t.grades.some((x) => gs.includes(x)));
+    if (o.grades && hit(o.grades)) return go('train/' + hit(o.grades).id);
+    const kind = o.kind || (autoKind(date) === 'gym' ? 'gym' : 'ground');
+    const last = d.lastTrainGrades?.length ? d.lastTrainGrades : ['4', '5'];
+    const grades = o.grades || (kind === 'gym' ? GRADES : [last, ['4', '5'], ['1']].find((gs) => !hit(gs)) || last);
+    const t = { id: uid(), date, kind, grades: [...grades], squad: inGrades(grades), notes: {}, memo: '' };
+    d.trains.push(t); save(true); return go('train/' + t.id);
+  }
+  function drawTrain(id) {
+    clearInterval(ticker);
+    const d = D();
+    const t = d.trains.find((x) => x.id === id);
+    if (!t) { app.innerHTML = '<section class="card"><p>練習のノートが見つかりません。</p><a href="#games">ノートの一覧へ</a></section>'; return; }
+    if (ui.game !== id) ui = { game: id, grade: '' };
+    const redraw = () => { const y = scrollY; drawTrain(id); scrollTo(0, y); };
+    const keep = () => { save(true); redraw(); };
+    const order = new Map(d.players.map((p, i) => [p.id, i]));
+    const byGrade = (ids) => [...ids].sort((a, b) => gradeOfP(a) - gradeOfP(b) || (order.get(a) ?? 0) - (order.get(b) ?? 0));
+    // 前の年度のノートには、今その学年にいる（べつの）子を出さない
+    const mine = byGrade(new Set([...(t.date >= seasonFrom() ? inGrades(t.grades) : []), ...t.squad]));
+    const others = d.players.filter((p) => !mine.includes(p.id) && Number(p.grade) <= 6);
+    const tabs = [...new Set(mine.map(gradeOfP))];
+    if (!tabs.includes(ui.grade)) ui.grade = '';
+    const show = (ids) => ids.filter((x) => !ui.grade || gradeOfP(x) === ui.grade);
+    const ids = show(byGrade(t.squad));
+    // 学年が2つ以上あるときは、学年の見出しをはさむ
+    const grouped = (list, html, wrap = (x) => x) => [...new Set(list.map(gradeOfP))].map((g) => `${tabs.length > 1 ? `<h3 class="gh">${gradeName(g)}</h3>` : ''}${wrap(list.filter((x) => gradeOfP(x) === g).map(html).join(''))}`).join('');
+    const ti = d.trains.indexOf(t);
+    const pastG = d.games.filter((g) => g.date < t.date), pastT = d.trains.filter((x, i) => x.date < t.date || (x.date === t.date && i < ti));
+    const before = new Map(ids.map((x) => [x, playerRecord(x, pastG, '', pastT)]));
+    const watch = ids.map((x) => [x, before.get(x)]).filter(([, r]) => r.focus.length || r.focusText);
+    const theme = t.kind === 'gym' ? [FRIDAY.title] : monthThemes(t);
+    const line = (x) => {
+      const n = t.notes[x] || {};
+      const one = (label, tags, text) => { const s = [...(tags || []), text].filter(Boolean).join('・'); return s ? `${label} ${esc(s)}` : ''; };
+      return [one('◎', n.good, n.goodText), one('課題', n.next, n.nextText)].filter(Boolean).join('<br>');
+    };
+    const chip = (x) => `<button class="tag${t.squad.includes(x) ? ' on' : ''}" data-p="${esc(x)}">${esc(nameOf(x))}</button>`;
+    const wrote = () => `${ids.filter((x) => hasNote(t.notes[x])).length}人 書いた`;
+    app.innerHTML = `
+    <section class="hero game-head">
+      <a href="#games" class="link">← ノートの一覧</a>
+      <div class="eyebrow">${md(t.date)}・${gameGrades(t)}</div>
+      <h1>${trainName(t)}</h1>
+      ${tabs.length > 1 ? `<div class="seg tight" id="tgr">${['', ...tabs].map((g) => `<button class="chip${g === ui.grade ? ' on' : ''}" data-v="${g}">${g ? gradeName(g) : 'ぜんぶ'}</button>`).join('')}</div>` : ''}
+    </section>
+    <details class="card ways" id="tinfo"${ui.info ? ' open' : ''}><summary>日にち・場所・学年<span class="sum">ちがうときだけ直す</span></summary>
+      <div class="form ginfo"><div class="two"><label>日にち<input id="tdate" type="date" value="${t.date}"></label>
+        <label>場所<select id="tkind">${Object.entries(TRAIN_KINDS).map(([k, v]) => `<option value="${k}"${k === t.kind ? ' selected' : ''}>${v}</option>`).join('')}</select></label></div>
+        <div><span class="lab">学年</span><div class="tags">${GRADES.map((x) => `<button class="tag${t.grades.includes(x) ? ' on' : ''}" data-g="${x}">${x}年</button>`).join('')}</div></div></div></details>
+    ${theme.length ? `<section class="card"><div class="eyebrow">THEME</div><h2>${t.kind === 'gym' ? '体育館のねらい' : '今月のテーマ'}</h2>${theme.map((x) => `<p class="theme-q">${esc(x)}</p>`).join('')}</section>` : ''}
+    <section class="card"><div class="eyebrow">SQUAD</div><h2>来た選手 <small>${ids.length}人</small></h2>
+      ${mine.length ? `<p class="hint">休みの子をタップして外す</p>${grouped(show(mine), chip, (x) => `<div class="tags">${x}</div>`)}` : '<p class="hint">この学年の選手がまだいません。<a href="#players">「選手」</a>で名前を入れてください。</p>'}
+      ${others.length ? `<details class="bin" id="oth"${ui.oth ? ' open' : ''}><summary>ほかの学年から足す</summary><div class="tags">${others.map((p) => chip(p.id)).join('')}</div></details>` : ''}
+    </section>
+    ${watch.length ? `<details class="card ways" id="wt"${ui.wt ? ' open' : ''}><summary>見てあげること<span class="sum">前の課題・${watch.length}人</span></summary>${watch.map(([x, r]) => `<div class="watch"><b>${esc(nameOf(x))}</b><span>${[r.focus.map(esc).join('・'), esc(r.focusText)].filter(Boolean).join('<br>')}</span></div>`).join('')}</details>` : ''}
+    <section class="card"><div class="eyebrow">TEAM</div><h2>練習のこと</h2>
+      <textarea id="tmemo" rows="4" placeholder="よかったこと・次の練習でやること（キーボードのマイクで話してもOK）">${esc(t.memo)}</textarea></section>
+    <section class="card"><div class="eyebrow">PLAYERS</div><h2>選手ひとりずつ <small>${wrote()}</small></h2>
+      <p class="hint">気づいた子だけでOK。名前をタップして書く</p>
+      ${grouped(ids, (x) => noteCard(t, x, line(x), before.get(x), ids.at(-1) === x))}</section>
+    <p class="hint saved">このスマホに自動で残ります</p>
+    <button class="btn danger small del" id="tdel">この練習のノートを消す</button>`;
+    $$('#tgr .chip').forEach((b) => b.onclick = () => { ui.grade = b.dataset.v; ui.open = ''; redraw(); });
+    $('#tinfo').ontoggle = (e) => { ui.info = e.target.open; };
+    $('#oth')?.addEventListener('toggle', (e) => { ui.oth = e.target.open; });
+    $('#wt')?.addEventListener('toggle', (e) => { ui.wt = e.target.open; });
+    $('#tdate').onchange = (e) => { if (e.target.value) { t.date = e.target.value; keep(); } };
+    $('#tkind').onchange = (e) => { t.kind = e.target.value; keep(); };
+    $$('#tinfo [data-g]').forEach((b) => b.onclick = () => {
+      const x = b.dataset.g, has = t.grades.includes(x);
+      if (has && t.grades.length === 1) return toast('先に、正しい学年をえらんでください');
+      const gids = inGrades([x]);
+      t.grades = has ? t.grades.filter((v) => v !== x) : [...t.grades, x].sort();
+      t.squad = has ? t.squad.filter((p) => !gids.includes(p) || hasNote(t.notes[p])) : [...new Set([...t.squad, ...gids])];
+      if (t.kind !== 'gym') d.lastTrainGrades = [...t.grades];
+      ui.info = true; return keep();
+    });
+    $$('[data-p]', app).forEach((b) => b.onclick = () => {
+      const p = b.dataset.p;
+      if (!t.squad.includes(p)) t.squad.push(p);
+      else if (hasNote(t.notes[p])) return toast('この子のことを書いてあるので、外せません');
+      else { t.squad = t.squad.filter((x) => x !== p); delete t.notes[p]; }
+      return keep();
+    });
+    $('#tmemo').oninput = (e) => { t.memo = e.target.value; save(); };
+    bindNotes(app, t, ids, redraw);
+    $('#tdel').onclick = () => {
+      if (!confirm('この練習のノートを全部消しますか？（もどせません）')) return;
+      d.trains = d.trains.filter((x) => x.id !== t.id); save(true); go('games');
+    };
+  }
+
+  // ---------- 選手ひとりのノート（試合のふりかえりと、練習で同じ） ----------
+  function noteCard(g, id, line, before, isLast) {
+    const n = g.notes[id] || {};
+    const open = ui.open === id;
+    const row = (k, list) => `<div class="tags">${list.map((t) => `<button class="tag ${k}${n[k]?.includes(t) ? ' on' : ''}" data-k="${k}" data-v="${esc(t)}">${esc(t)}</button>`).join('')}</div>`;
+    return `<div class="rv${open ? ' open' : ''}" data-id="${esc(id)}">
+        <button class="rv-top"><span><b>${esc(nameOf(id))}</b><small>${line}</small></span><i>${hasNote(n) ? '✓ 書いた' : open ? '' : '書く ›'}</i></button>
+        ${open ? `
+        ${before.focus.length || before.focusText ? `<p class="prev"><em>前の課題</em>${[before.focus.map(esc).join('・'), esc(before.focusText)].filter(Boolean).join('／')}</p>` : ''}
+        <div class="lab good">よかったところ</div>${row('good', SKILLS)}${row('good', IDEALS.map((i) => i.name))}
+        <textarea rows="2" data-k="goodText" placeholder="よかったプレー（キーボードのマイクで話してもOK）">${esc(n.goodText)}</textarea>
+        <div class="lab next">課題（次に見てあげること）</div>${row('next', SKILLS)}
+        <textarea rows="2" data-k="nextText" placeholder="課題・次のチャレンジ">${esc(n.nextText)}</textarea>
+        <button class="btn sub wide" data-nextp>${isLast ? 'とじる' : '次の選手 →'}</button>` : ''}</div>`;
+  }
+  function bindNotes(el, g, ids, redraw) {
+    const openP = (id) => {
+      ui.open = id; redraw();
+      const r = $('.rv.open');
+      if (r) scrollTo(0, r.getBoundingClientRect().top + scrollY - 70);
+    };
+    $$('.rv', el).forEach((r) => {
+      const id = r.dataset.id;
+      const note = () => (g.notes[id] ||= { good: [], next: [], goodText: '', nextText: '' });
+      $('.rv-top', r).onclick = () => openP(ui.open === id ? '' : id);
+      $$('.tag', r).forEach((b) => b.onclick = () => {
+        const n = note(), k = b.dataset.k, v = b.dataset.v, o = k === 'good' ? 'next' : 'good';
+        if (n[k].includes(v)) n[k] = n[k].filter((x) => x !== v);
+        else { n[k].push(v); n[o] = n[o].filter((x) => x !== v); }     // 同じことばは、よかった か 課題 のどちらか1つ
+        save(true);
+        $$('.tag', r).forEach((x) => x.classList.toggle('on', n[x.dataset.k].includes(x.dataset.v)));
+      });
+      $$('textarea', r).forEach((t) => t.oninput = () => { note()[t.dataset.k] = t.value.trim(); save(); });
+      $('[data-nextp]', r)?.addEventListener('click', () => openP(ids[ids.indexOf(id) + 1] || ''));
+    });
   }
 
   // ================= 1試合 =================
   function drawGame(id) {
     clearInterval(ticker);
     const g = gameOf(id);
-    if (!g) { app.innerHTML = '<section class="card"><p>試合が見つかりません。</p><a href="#games">試合の一覧へ</a></section>'; return; }
+    if (!g) { app.innerHTML = '<section class="card"><p>試合が見つかりません。</p><a href="#games">ノートの一覧へ</a></section>'; return; }
     if (ui.game !== id) ui = { game: id, step: g.done ? 3 : g.start.some(Boolean) ? 2 : 1 };
     const redraw = () => { const y = scrollY; drawGame(id); scrollTo(0, y); };
     const keep = () => { save(true); redraw(); };
     const step = (n) => { ui = { game: id, step: n }; drawGame(id); scrollTo(0, 0); };
     app.innerHTML = `
     <section class="hero game-head">
-      <a href="#games" class="link">← 試合の一覧</a>
+      <a href="#games" class="link">← ノートの一覧</a>
       <div class="eyebrow">${md(g.date)}・${gameGrades(g)}・${GAME_KINDS[g.kind]}</div>
       <h1>vs ${esc(g.opp || '相手')}</h1>
       <div class="seg" id="steps">${['メンバー', '試合', 'ふりかえり'].map((t, i) => `<button class="chip${ui.step === i + 1 ? ' on' : ''}" data-s="${i + 1}">${'①②③'[i]} ${t}</button>`).join('')}</div>
@@ -172,8 +330,8 @@ export function initRecord({ getData, save, toast, go, today, md, uid, app, askH
     const others = d.players.filter((p) => !mine.includes(p) && Number(p.grade) <= 6);
     const prev = d.games.filter((x) => x.id !== g.id && x.size === g.size && x.date <= g.date && x.start.some(Boolean) && x.grades.some((v) => g.grades.includes(v)))
       .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)).at(-1);
-    const focus = g.squad.map((id) => [id, playerRecord(id, d.games.filter((x) => x.id !== g.id && x.date <= g.date))]).filter(([, r]) => r.focus.length || r.focusText);
-    const theme = [...new Set(g.grades.filter((x) => gradeHas('145', x)).map((x) => myTheme(d, g.date.slice(0, 7), themeGradeOf(x))).filter(Boolean))];
+    const focus = g.squad.map((id) => [id, playerRecord(id, d.games.filter((x) => x.id !== g.id && x.date <= g.date), '', d.trains.filter((x) => x.date <= g.date))]).filter(([, r]) => r.focus.length || r.focusText);
+    const theme = monthThemes(g);
     const pchip = (p) => `<button class="tag${g.squad.includes(p.id) ? ' on' : ''}" data-p="${esc(p.id)}">${esc(p.name)}</button>`;
     const opt = (v, label, now) => `<option value="${v}"${String(v) === String(now) ? ' selected' : ''}>${label}</option>`;
     el.innerHTML = `
@@ -200,7 +358,7 @@ export function initRecord({ getData, save, toast, go, today, md, uid, app, askH
       <p class="hint">「分」は、きょうのほかの試合に出た時間です。</p>
     </section>
     ${theme.length ? `<section class="card"><div class="eyebrow">THEME</div><h2>今月のテーマ</h2>${theme.map((t) => `<p class="theme-q">${esc(t)}</p>`).join('')}</section>` : ''}
-    ${focus.length ? `<section class="card"><div class="eyebrow">WATCH</div><h2>きょう見てあげること <small>前の試合の課題</small></h2>${focus.map(([id, r]) => `<div class="watch"><b>${esc(nameOf(id))}</b><span>${[r.focus.map(esc).join('・'), esc(r.focusText)].filter(Boolean).join('<br>')}</span></div>`).join('')}</section>` : ''}
+    ${focus.length ? `<section class="card"><div class="eyebrow">WATCH</div><h2>きょう見てあげること <small>前の試合・練習の課題</small></h2>${focus.map(([id, r]) => `<div class="watch"><b>${esc(nameOf(id))}</b><span>${[r.focus.map(esc).join('・'), esc(r.focusText)].filter(Boolean).join('<br>')}</span></div>`).join('')}</section>` : ''}
     <button class="btn main wide" id="tostep2">② 試合へ →</button>
     <button class="btn danger small del" id="gdel">この試合を消す</button>`;
 
@@ -384,22 +542,10 @@ export function initRecord({ getData, save, toast, go, today, md, uid, app, askH
     const s = scoreOf(g);
     const goalList = sorted(g.events).filter((e) => e.type === 'goal');
     const card = (id) => {
-      const n = g.notes[id] || {};
       const goals = goalList.filter((e) => e.by === id).length, as = goalList.filter((e) => e.as === id).length;
       const pos = Object.entries(tl.pos[id] || {}).sort((a, b) => b[1] - a[1]).map(([l]) => l).join('・');
-      const open = ui.open === id;
       const line = `${tl.starters.includes(id) ? 'スタメン' : tl.cameOn.has(id) ? '交代で出場' : '出場なし'}${tl.sec[id] ? `・${mins(tl.sec[id])}分・${pos}` : ''}${goals ? `・得点${goals}` : ''}${as ? `・アシスト${as}` : ''}${g.mvp === id ? '・MVP' : ''}`;
-      const before = open ? playerRecord(id, earlier) : null;
-      const row = (k, list) => `<div class="tags">${list.map((t) => `<button class="tag ${k}${n[k]?.includes(t) ? ' on' : ''}" data-k="${k}" data-v="${esc(t)}">${esc(t)}</button>`).join('')}</div>`;
-      return `<div class="rv${open ? ' open' : ''}" data-id="${esc(id)}">
-        <button class="rv-top"><span><b>${esc(nameOf(id))}</b><small>${line}</small></span><i>${hasNote(n) ? '✓ 書いた' : open ? '' : '書く ›'}</i></button>
-        ${open ? `
-        ${before.focus.length || before.focusText ? `<p class="prev"><em>前の課題</em>${[before.focus.map(esc).join('・'), esc(before.focusText)].filter(Boolean).join('／')}</p>` : ''}
-        <div class="lab good">よかったところ</div>${row('good', SKILLS)}${row('good', IDEALS.map((i) => i.name))}
-        <textarea rows="2" data-k="goodText" placeholder="よかったプレー（キーボードのマイクで話してもOK）">${esc(n.goodText)}</textarea>
-        <div class="lab next">課題（次に見てあげること）</div>${row('next', SKILLS)}
-        <textarea rows="2" data-k="nextText" placeholder="課題・次のチャレンジ">${esc(n.nextText)}</textarea>
-        <button class="btn sub wide" data-nextp>${ids.at(-1) === id ? 'とじる' : '次の選手 →'}</button>` : ''}</div>`;
+      return noteCard(g, id, line, ui.open === id ? playerRecord(id, earlier, '', d.trains.filter((x) => x.date <= g.date)) : null, ids.at(-1) === id);
     };
     el.innerHTML = `
     ${g.done ? '' : '<section class="card ask"><b>まだ「試合おわり」になっていません</b><small>おわりにすると、出た時間が選手の記録に入ります。</small><div class="btn-row under"><button class="btn main small" id="fin">試合おわりにする</button></div></section>'}
@@ -417,25 +563,7 @@ export function initRecord({ getData, save, toast, go, today, md, uid, app, askH
       if (!g.start.some(Boolean)) { toast('先にスタメンをならべてください'); step(1); return; }
       finish(g); redraw();
     });
-    const openP = (id) => {
-      ui.open = id; redraw();
-      const r = $('.rv.open');
-      if (r) scrollTo(0, r.getBoundingClientRect().top + scrollY - 70);
-    };
-    $$('.rv', el).forEach((r) => {
-      const id = r.dataset.id;
-      const note = () => (g.notes[id] ||= { good: [], next: [], goodText: '', nextText: '' });
-      $('.rv-top', r).onclick = () => openP(ui.open === id ? '' : id);
-      $$('.tag', r).forEach((b) => b.onclick = () => {
-        const n = note(), k = b.dataset.k, v = b.dataset.v, o = k === 'good' ? 'next' : 'good';
-        if (n[k].includes(v)) n[k] = n[k].filter((x) => x !== v);
-        else { n[k].push(v); n[o] = n[o].filter((x) => x !== v); }     // 同じことばは、よかった か 課題 のどちらか1つ
-        save(true);
-        $$('.tag', r).forEach((x) => x.classList.toggle('on', n[x.dataset.k].includes(x.dataset.v)));
-      });
-      $$('textarea', r).forEach((t) => t.oninput = () => { note()[t.dataset.k] = t.value.trim(); save(); });
-      $('[data-nextp]', r)?.addEventListener('click', () => openP(ids[ids.indexOf(id) + 1] || ''));
-    });
+    bindNotes(el, g, ids, redraw);
     $$('[data-mvp]', el).forEach((b) => b.onclick = () => { g.mvp = g.mvp === b.dataset.mvp ? '' : b.dataset.mvp; keep(); });
     $('#gmemo').oninput = (e) => { g.memo = e.target.value; save(); };
     $('#back2').onclick = () => step(2);
@@ -444,32 +572,44 @@ export function initRecord({ getData, save, toast, go, today, md, uid, app, askH
 
   // ================= 選手の一覧 =================
   const seasonFrom = () => { const [y, m] = today().split('-').map(Number); return `${m >= 4 ? y : y - 1}-04-01`; };
+  // 2026-12-19 本人「選手を学年ごとに管理できるようにして」→ 学年をえらんで、その学年だけを見る・足す・うつす
   function drawPlayers() {
     const d = D();
-    const by = {};
-    for (const p of d.players) (by[p.grade] ||= []).push(p);
+    const inGrade = (g) => d.players.filter((p) => gradeOfP(p.id) === g);
+    const tabs = [...GRADES, ...(inGrade('7').length ? ['7'] : [])];
+    if (!tabs.includes(d.playerGrade)) d.playerGrade = GRADES.find((g) => inGrade(g).length) || '4';
+    const gr = d.playerGrade, mine = inGrade(gr);
+    const rows = mine.map((p) => [p, playerRecord(p.id, d.games, seasonFrom(), d.trains)]);
+    const max = Math.max(1, ...rows.map(([, r]) => r.sec));
+    const small = (r) => [r.games ? `試合${r.games}` : '', r.trains.length ? `練習${r.trains.length}` : '', r.pos.slice(0, 2).map(([l]) => l).join('・')].filter(Boolean).join('・') || 'まだ記録なし';
     app.innerHTML = `
-    <section class="hero"><div class="eyebrow">SQUAD</div><h1>選手</h1></section>
-    ${Object.keys(by).sort().map((gr) => {
-      const rows = by[gr].map((p) => [p, playerRecord(p.id, d.games, seasonFrom())]);
-      const max = Math.max(1, ...rows.map(([, r]) => r.sec));
-      return `<section class="card"><div class="eyebrow">${Number(gr) > 6 ? 'GRADUATES' : `GRADE ${gr}`}</div><h2>${gradeName(gr)} <small>${by[gr].length}人・この年度の出場時間</small></h2>
-      ${rows.map(([p, r]) => `<a href="#player/${encodeURIComponent(p.id)}" class="prow"><span class="pn"><b>${esc(p.name)}</b><small>${r.games ? `${r.games}試合・${r.pos.slice(0, 2).map(([l]) => l).join('・')}` : 'まだ記録なし'}</small></span><span class="bt"><i style="width:${(r.sec / max) * 100}%"></i></span><em>${mins(r.sec)}<small>分</small></em></a>`).join('')}</section>`;
-    }).join('')}
-    <details class="card ways"${d.players.length ? '' : ' open'}><summary>選手を足す</summary>
-      <div class="form ginfo"><label>学年<select id="pgrade">${GRADES.map((x) => `<option value="${x}"${x === (d.lastPlayerGrade || '4') ? ' selected' : ''}>${x}年</option>`).join('')}</select></label>
-      <label>名前（1行に1人。まとめて貼りつけOK・よび名でOK）<textarea id="pnames" rows="5" placeholder="たろう&#10;じろう"></textarea></label>
-      <button class="btn main" id="padd">足す</button></div>
-      <p class="hint">名前も記録も、このスマホの中だけに残ります（どこにも送りません）。</p></details>
-    ${d.players.length ? '<details class="card ways"><summary>新しい年度になったら</summary><p class="hint">4月に1回だけ。1年→2年のように全員を1つ上げます（6年は「卒団」に。記録は残ります）。</p><div class="btn-row under"><button class="btn sub small" id="gradeup">全員の学年を1つ上げる</button></div></details>' : ''}`;
-    $('#padd').onclick = () => {
-      const grade = $('#pgrade').value;
-      const names = [...new Set($('#pnames').value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean))].filter((n) => !d.players.some((p) => p.name === n && String(p.grade) === grade));
+    <section class="hero"><div class="eyebrow">SQUAD</div><h1>選手</h1>
+      <div class="seg gtabs" id="gtabs">${tabs.map((g) => `<button class="chip${g === gr ? ' on' : ''}" data-g="${g}">${gradeName(g)}<small>${inGrade(g).length}人</small></button>`).join('')}</div></section>
+    <section class="card"><div class="eyebrow">${gr === '7' ? 'GRADUATES' : `GRADE ${gr}`}</div><h2>${gradeName(gr)} <small>${mine.length}人・この年度の出場時間</small></h2>
+      ${rows.map(([p, r]) => `<a href="#player/${encodeURIComponent(p.id)}" class="prow"><span class="pn"><b>${esc(p.name)}</b><small>${small(r)}</small></span><span class="bt"><i style="width:${(r.sec / max) * 100}%"></i></span><em>${mins(r.sec)}<small>分</small></em></a>`).join('') || `<p class="hint">${gradeName(gr)}の選手は、まだいません。下で名前を足してください。</p>`}</section>
+    ${gr === '7' ? '' : `<details class="card ways"${mine.length ? '' : ' open'}><summary>${gradeName(gr)}に選手を足す</summary>
+      <div class="form ginfo"><label>名前（1行に1人。まとめて貼りつけOK・よび名でOK）<textarea id="pnames" rows="5" placeholder="たろう&#10;じろう"></textarea></label>
+      <button class="btn main" id="padd">${gradeName(gr)}に足す</button></div>
+      <p class="hint">名前も記録も、このスマホの中だけに残ります（どこにも送りません）。</p></details>`}
+    ${mine.length ? `<details class="card ways"><summary>まとめて、ほかの学年にうつす</summary>
+      <p class="hint">うつす選手をタップ → 学年をえらぶ。やめた子は「卒団」に（記録は残ります）。</p>
+      <div class="tags" id="mpick">${mine.map((p) => `<button class="tag" data-m="${esc(p.id)}">${esc(p.name)}</button>`).join('')}</div>
+      <div class="form-row ginfo mv-row"><select id="mto" aria-label="うつす先の学年">${[...GRADES, '7'].filter((g) => g !== gr).map((g) => `<option value="${g}">${gradeName(g)}</option>`).join('')}</select><button class="btn sub" id="mgo">うつす</button></div></details>` : ''}
+    ${d.players.length ? '<details class="card ways"><summary>新しい年度になったら</summary><p class="hint">4月に1回だけ。1年→2年のように、全部の学年を1つ上げます（6年は「卒団」に。記録は残ります）。</p><div class="btn-row under"><button class="btn sub small" id="gradeup">全員の学年を1つ上げる</button></div></details>' : ''}`;
+    $$('#gtabs .chip').forEach((b) => b.onclick = () => { d.playerGrade = b.dataset.g; save(); drawPlayers(); });
+    $('#padd')?.addEventListener('click', () => {
+      const names = [...new Set($('#pnames').value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean))].filter((n) => !mine.some((p) => p.name === n));
       if (!names.length) { toast('新しい名前がありません'); return; }
-      d.lastPlayerGrade = grade;
-      names.forEach((name) => d.players.push({ id: uid(), name, grade }));
-      save(true); drawPlayers(); toast(`${names.length}人 足しました`);
-    };
+      names.forEach((name) => d.players.push({ id: uid(), name, grade: gr }));
+      save(true); drawPlayers(); toast(`${gradeName(gr)}に ${names.length}人 足しました`);
+    });
+    $$('#mpick .tag').forEach((b) => b.onclick = () => b.classList.toggle('on'));
+    $('#mgo')?.addEventListener('click', () => {
+      const ids = $$('#mpick .tag.on').map((b) => b.dataset.m), to = $('#mto').value;
+      if (!ids.length) { toast('うつす選手をタップしてください'); return; }
+      d.players.forEach((p) => { if (ids.includes(p.id)) p.grade = to; });
+      save(true); drawPlayers(); toast(`${ids.length}人を ${gradeName(to)}に うつしました`);
+    });
     $('#gradeup')?.addEventListener('click', () => {
       if (!confirm('全員の学年を1つ上げますか？')) return;
       d.players.forEach((p) => { p.grade = String(Math.min(7, Number(p.grade) + 1)); });
@@ -484,7 +624,8 @@ export function initRecord({ getData, save, toast, go, today, md, uid, app, askH
     const p = d.players.find((x) => x.id === id);
     if (!p) { app.innerHTML = '<section class="card"><p>選手が見つかりません。</p><a href="#players">選手の一覧へ</a></section>'; return; }
     const from = range === 'year' ? seasonFrom() : range === '3m' ? addDays(today(), -92) : '';
-    const r = playerRecord(id, d.games, from);
+    d.playerGrade = gradeOfP(id);   // 一覧にもどると、この子の学年が出る
+    const r = playerRecord(id, d.games, from, d.trains);
     const old = playerStats(id, d.days, from);      // 気づいたことのメモと、前のアプリで書いた「よかったところ」
     const ai = staffPlan()?.players?.[id];
     const gsum = Object.values(r.groups).reduce((a, b) => a + b, 0) || 1;
@@ -492,27 +633,27 @@ export function initRecord({ getData, save, toast, go, today, md, uid, app, askH
     const skills = [...SKILLS, ...IDEALS.map((i) => i.name)].filter(cnt).sort((a, b) => cnt(b) - cnt(a));
     const smax = Math.max(1, ...skills.map(cnt));
     const tile = (n, l, u = '') => `<div class="tile"><b>${n}<small>${u}</small></b><span>${l}</span></div>`;
-    const hist = [...r.list.map((x) => ({ ...x, game: true })), ...old.notes].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+    const hist = [...r.list.map((x) => ({ ...x, game: true })), ...r.trains.filter(hasNote).map((x) => ({ ...x, train: true })), ...old.notes].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
     const both = (tags, text) => [tags.map(esc).join('・'), br(text)].filter(Boolean).join('<br>');
+    const gn = (x) => `${x.good.length || x.goodText ? `<p class="hg"><em>◎</em><span>${both(x.good, x.goodText)}</span></p>` : ''}${x.next.length || x.nextText ? `<p class="hn"><em>課題</em><span>${both(x.next, x.nextText)}</span></p>` : ''}`;
     app.innerHTML = `
     <section class="hero"><a href="#players" class="link">← 選手の一覧</a><div class="eyebrow">PLAYER NOTE・${gradeName(p.grade)}</div><h1>${esc(p.name)}</h1>
       <div class="seg" id="range">${[['year', 'この年度'], ['3m', '3か月'], ['', 'ぜんぶ']].map(([k, v]) => `<button class="chip${k === range ? ' on' : ''}" data-r="${k}">${v}</button>`).join('')}</div></section>
     <section class="card gold"><div class="eyebrow">GROWTH</div><h2>成長</h2>
       ${r.grown.length ? `<div class="gr up"><em>のびた</em><p>${r.grown.map(esc).join('・')}<small>前は課題 → よかったところになった</small></p></div>` : ''}
       ${r.focus.length || r.focusText ? `<div class="gr"><em>いまの課題</em><p>${r.focus.map(esc).join('・')}${r.focusText ? `<small>${br(r.focusText)}</small>` : ''}</p></div>` : ''}
-      ${skills.length ? `<div class="sk-legend"><span><i class="g"></i>よかった</span><span><i class="n"></i>課題</span></div>${skills.map((t) => `<div class="sk"><span>${esc(t)}</span><div><i class="g" style="width:${((r.good[t] || 0) / smax) * 100}%"></i><i class="n" style="width:${((r.next[t] || 0) / smax) * 100}%"></i></div><small>${r.good[t] ? `よかった ${r.good[t]}` : ''}${r.good[t] && r.next[t] ? '・' : ''}${r.next[t] ? `課題 ${r.next[t]}` : ''}</small></div>`).join('')}` : '<p class="hint">試合の「③ ふりかえり」を書くと、ここに成長が見えてきます。</p>'}
+      ${skills.length ? `<div class="sk-legend"><span><i class="g"></i>よかった</span><span><i class="n"></i>課題</span></div>${skills.map((t) => `<div class="sk"><span>${esc(t)}</span><div><i class="g" style="width:${((r.good[t] || 0) / smax) * 100}%"></i><i class="n" style="width:${((r.next[t] || 0) / smax) * 100}%"></i></div><small>${r.good[t] ? `よかった ${r.good[t]}` : ''}${r.good[t] && r.next[t] ? '・' : ''}${r.next[t] ? `課題 ${r.next[t]}` : ''}</small></div>`).join('')}` : '<p class="hint">試合の「③ ふりかえり」や練習のノートを書くと、ここに成長が見えてきます。</p>'}
       ${ai ? `<div class="advice"><div class="eyebrow">監督AIから${ai.updated ? `（${md(ai.updated)}）` : ''}</div>${ai.good ? `<p><em>よくなったところ</em>${esc(ai.good)}</p>` : ''}${ai.next ? `<p><em>次に見てあげること</em>${esc(ai.next)}</p>` : ''}</div>` : ''}
     </section>
     <section class="card"><div class="eyebrow">PLAYING TIME</div><h2>出場</h2>
       <div class="tiles">${tile(r.games, '出た試合')}${tile(r.starts, 'スタメン')}${tile(r.subs, '交代で出場')}${tile(mins(r.sec), '出た時間', '分')}${tile(r.total ? Math.round((r.sec / r.total) * 100) : 0, '来た試合のうち', '%')}${tile(r.goals, '得点')}${tile(r.assists, 'アシスト')}${tile(r.mvps, 'MVP')}</div>
       ${r.sec ? `<h3>ポジション</h3><div class="posbar">${Object.entries(r.groups).filter(([, s]) => s).map(([k, s]) => `<i class="${k}" style="flex:${s}">${s / gsum > 0.12 ? k : ''}</i>`).join('')}</div><p class="sub-line">${r.pos.map(([l, s]) => `${l} ${mins(s)}分`).join('・')}</p>` : ''}
     </section>
-    <section class="card"><div class="eyebrow">NOTE</div><h2>気づいたことを書く</h2><textarea id="qn" rows="2" placeholder="練習やふだんのことなど"></textarea><div class="btn-row under"><button class="btn sub small" id="qs">残す</button></div></section>
-    <section class="card"><div class="eyebrow">HISTORY</div><h2>これまで</h2>
-      ${hist.length ? hist.map((x) => (x.game ? `<a class="memo" href="#game/${x.id}"><div><b>${md(x.date)}</b> <small>vs ${esc(x.opp || '相手')}</small></div>
+    <section class="card"><div class="eyebrow">NOTE</div><h2>気づいたことを書く</h2><textarea id="qn" rows="2" placeholder="ふだんのことなど"></textarea><div class="btn-row under"><button class="btn sub small" id="qs">残す</button></div></section>
+    <section class="card"><div class="eyebrow">HISTORY</div><h2>これまで <small>来た試合 ${r.came}・来た練習 ${r.trains.length}</small></h2>
+      ${hist.length ? hist.map((x) => (x.train ? `<a class="memo" href="#train/${x.id}"><div><b>${md(x.date)}</b> <small>${trainName(x)}</small></div>${gn(x)}</a>` : x.game ? `<a class="memo" href="#game/${x.id}"><div><b>${md(x.date)}</b> <small>vs ${esc(x.opp || '相手')}</small></div>
         <p class="sub-line">${x.started ? 'スタメン' : x.sub ? '交代で出場' : '出場なし'}${x.sec ? `・${mins(x.sec)}分・${x.pos.map(([l]) => l).join('・')}` : ''}${x.goals ? `・得点${x.goals}` : ''}${x.assists ? `・アシスト${x.assists}` : ''}${x.mvp ? '・<b class="mv">MVP</b>' : ''}</p>
-        ${x.good.length || x.goodText ? `<p class="hg"><em>◎</em><span>${both(x.good, x.goodText)}</span></p>` : ''}
-        ${x.next.length || x.nextText ? `<p class="hn"><em>課題</em><span>${both(x.next, x.nextText)}</span></p>` : ''}</a>`
+        ${gn(x)}</a>`
       : `<div class="memo"><button class="x" data-dn="${x.date}" aria-label="消す">×</button><div><b>${md(x.date)}</b> <small>メモ</small></div>${x.tags.length ? `<p class="sub-line">${x.tags.map(esc).join('・')}</p>` : ''}${x.note ? `<p>${br(x.note)}</p>` : ''}</div>`)).join('') : '<p class="hint">まだありません</p>'}
     </section>
     <details class="card ways"><summary>名前・学年を直す</summary><div class="form-row ginfo"><input id="ename" value="${esc(p.name)}"><select id="egrade">${[...GRADES, '7'].map((x) => `<option value="${x}"${x === String(p.grade) ? ' selected' : ''}>${gradeName(x)}</option>`).join('')}</select><button class="btn sub" id="esave">直す</button></div>
@@ -541,10 +682,11 @@ export function initRecord({ getData, save, toast, go, today, md, uid, app, askH
       if (!confirm(`${p.name} を消しますか？この選手のふりかえりも消えます（もどせません）。\n記録を残したいときは、学年を「卒団」にしてください。`)) return;
       d.players = d.players.filter((x) => x.id !== id);
       for (const g of d.games) { delete g.notes[id]; if (g.mvp === id) g.mvp = ''; }
+      for (const t of d.trains) { delete t.notes[id]; t.squad = t.squad.filter((x) => x !== id); }
       Object.keys(d.days).forEach(dropNote);
       save(true); go('players');
     };
   }
 
-  return { drawGames, drawGame, drawPlayers, drawPlayer, loadCal, newGame };
+  return { drawGames, drawGame, drawTrain, drawPlayers, drawPlayer, loadCal, newGame, newTrain, trainName };
 }
