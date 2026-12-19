@@ -12,7 +12,7 @@ import {
 } from '../lib/coach.js?v=20261206d';
 import { figureHtml } from '../lib/figure.js';
 import { api as nitteiApi } from '../lib/nittei.js';
-import { initRecord } from './record.js?v=20261219b';
+import { initRecord } from './record.js?v=20261219c';
 
 const KEY = 'sport-coach:v1';
 const $ = (s, el = document) => el.querySelector(s);
@@ -128,7 +128,7 @@ function route() {
   const [name, arg] = (location.hash.slice(1) || 'games').split('/');
   $$('.nav a').forEach((a) => a.classList.toggle('on', a.dataset.p === (({ player: 'players', game: 'games', train: 'games', drills: 'day', memos: 'day' })[name] || name)));
   window.scrollTo(0, 0);
-  if (name === 'games') return rec.drawGames();
+  if (name === 'games') return rec.drawGames(arg);
   if (name === 'game') return rec.drawGame(decodeURIComponent(arg || ''));
   if (name === 'train') return rec.drawTrain(decodeURIComponent(arg || ''));
   if (name === 'players') return rec.drawPlayers();
