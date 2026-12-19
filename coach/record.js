@@ -19,6 +19,7 @@ const gradeName = (g) => (Number(g) > 6 ? '卒団' : `${g}年`);
 const gameGrades = (g) => `${g.grades.join(',')}年`;
 const clockText = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const CAL_KEY = 'sport-coach:cal2';
+const scr = document.querySelector('#scroll');   // 画面の動くところ（index.html）
 
 export function initRecord({ getData, save, toast, go, today, md, uid, app, askHtml, api, hasPass, setPass }) {
   const D = () => { const d = getData(); d.games ||= []; d.trains ||= []; return d; };
@@ -49,9 +50,9 @@ export function initRecord({ getData, save, toast, go, today, md, uid, app, askH
       cal[month] = list; badPass = false;
       for (const k of Object.keys(cal).sort().slice(0, -12)) if (k !== month) delete cal[k];
       try { localStorage.setItem(CAL_KEY, JSON.stringify(cal)); } catch { /* 入らなくてもよい */ }
-      if (mine()) { calNote = ''; if (same) showNote(''); else { const y = scrollY; drawGames(cur); scrollTo(0, y); } }
+      if (mine()) { calNote = ''; if (same) showNote(''); else { const y = scr.scrollTop; drawGames(cur); scr.scrollTo(0, y); } }
     } catch (e) {
-      if (e?.badPass) { badPass = true; calNote = ''; if (mine() && !$('#calpass')) { const y = scrollY; drawGames(cur); scrollTo(0, y); } return; }
+      if (e?.badPass) { badPass = true; calNote = ''; if (mine() && !$('#calpass')) { const y = scr.scrollTop; drawGames(cur); scr.scrollTo(0, y); } return; }
       if (mine()) showNote(`カレンダーを読めませんでした${cal[month] ? '（前に読んだ分を出しています）' : '。電波のよい所でひらきなおしてください'}`);
     }
   }
@@ -178,10 +179,10 @@ export function initRecord({ getData, save, toast, go, today, md, uid, app, askH
   }
   function bindDay() {
     const pick = (date) => {
-      const other = date.slice(0, 7) !== cur.slice(0, 7), y = scrollY;
+      const other = date.slice(0, 7) !== cur.slice(0, 7), y = scr.scrollTop;
       if (other) calNote = '';
       history.replaceState(null, '', '#games/' + date);
-      drawGames(date); scrollTo(0, y);
+      drawGames(date); scr.scrollTo(0, y);
       if (other) loadMonth(date.slice(0, 7));
     };
     const move = (n) => { const [y, m] = cur.split('-').map(Number), k = new Date(y, m - 1 + n, 1), key = `${k.getFullYear()}-${String(k.getMonth() + 1).padStart(2, '0')}`; pick(key === today().slice(0, 7) ? today() : `${key}-01`); };
@@ -236,7 +237,7 @@ export function initRecord({ getData, save, toast, go, today, md, uid, app, askH
       if (onHome()) drawGames(cur);
       loadCal();
     });
-    $$('#ngrades .chip').forEach((b) => b.onclick = () => { const y = scrollY; noteGrade = b.dataset.g; drawGames(cur); scrollTo(0, y); });
+    $$('#ngrades .chip').forEach((b) => b.onclick = () => { const y = scr.scrollTop; noteGrade = b.dataset.g; drawGames(cur); scr.scrollTo(0, y); });
   }
 
   // ================= 練習のノート =================
@@ -277,7 +278,7 @@ export function initRecord({ getData, save, toast, go, today, md, uid, app, askH
     const t = d.trains.find((x) => x.id === id);
     if (!t) { app.innerHTML = '<section class="card"><p>練習のノートが見つかりません。</p><a href="#games">ノートの一覧へ</a></section>'; return; }
     if (ui.game !== id) ui = { game: id, grade: '' };
-    const redraw = () => { const y = scrollY; drawTrain(id); scrollTo(0, y); };
+    const redraw = () => { const y = scr.scrollTop; drawTrain(id); scr.scrollTo(0, y); };
     const keep = () => { save(true); redraw(); };
     const order = new Map(d.players.map((p, i) => [p.id, i]));
     const byGrade = (ids) => [...ids].sort((a, b) => gradeOfP(a) - gradeOfP(b) || (order.get(a) ?? 0) - (order.get(b) ?? 0));
@@ -376,7 +377,7 @@ export function initRecord({ getData, save, toast, go, today, md, uid, app, askH
     const openP = (id) => {
       ui.open = id; redraw();
       const r = $('.rv.open');
-      if (r) scrollTo(0, r.getBoundingClientRect().top + scrollY - 70);
+      if (r) scr.scrollTo(0, r.getBoundingClientRect().top - scr.getBoundingClientRect().top + scr.scrollTop - 8);
     };
     $$('.rv', el).forEach((r) => {
       const id = r.dataset.id;
@@ -400,9 +401,9 @@ export function initRecord({ getData, save, toast, go, today, md, uid, app, askH
     const g = gameOf(id);
     if (!g) { app.innerHTML = '<section class="card"><p>試合が見つかりません。</p><a href="#games">ノートの一覧へ</a></section>'; return; }
     if (ui.game !== id) ui = { game: id, step: g.done ? 3 : g.start.some(Boolean) ? 2 : 1 };
-    const redraw = () => { const y = scrollY; drawGame(id); scrollTo(0, y); };
+    const redraw = () => { const y = scr.scrollTop; drawGame(id); scr.scrollTo(0, y); };
     const keep = () => { save(true); redraw(); };
-    const step = (n) => { ui = { game: id, step: n }; drawGame(id); scrollTo(0, 0); };
+    const step = (n) => { ui = { game: id, step: n }; drawGame(id); scr.scrollTo(0, 0); };
     const sibs = dayGames(g);      // 同じ日の試合（1日に何試合もする）
     app.innerHTML = `
     <section class="hero game-head">
@@ -496,7 +497,7 @@ export function initRecord({ getData, save, toast, go, today, md, uid, app, askH
 
     $('#ginfo').ontoggle = (e) => { ui.info = e.target.open; };
     $('#gopp').oninput = (e) => { g.opp = e.target.value.trim(); ui.info = true; save(); $('.game-head h1').textContent = `vs ${g.opp || '相手'}`; };
-    $$('[data-opp]', el).forEach((b) => b.onclick = () => { g.opp = b.dataset.opp; ui.info = true; save(true); const y = scrollY; drawGame(g.id); scrollTo(0, y); });
+    $$('[data-opp]', el).forEach((b) => b.onclick = () => { g.opp = b.dataset.opp; ui.info = true; save(true); const y = scr.scrollTop; drawGame(g.id); scr.scrollTo(0, y); });
     $('#gdate').onchange = (e) => { if (e.target.value) { g.date = e.target.value; g.cal = ''; keep(); } };
     $('#gkind').onchange = (e) => { g.kind = e.target.value; keep(); };
     $('#gform').onchange = (e) => { g.form = e.target.value; keep(); };

@@ -24,22 +24,23 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html { -webkit-text-size-adjust: 100%; background: var(--bg); }
+html { -webkit-text-size-adjust: 100%; background: var(--bg); height: 100%; overflow: hidden; }
+/* 2026-12-19 本人「アプリ化して使ってると下のタブが出なくなる」
+   → 下のタブを画面にはりつける（position: fixed）のをやめ、上のバー・中身・下のタブを縦にならべる。動くのは中身（#scroll）だけ */
 body {
   margin: 0; color: var(--text); font-family: var(--font); font-size: 15px; line-height: 1.7; letter-spacing: .02em;
   background:
     radial-gradient(120% 60% at 50% -10%, rgba(224, 178, 74, .10), transparent 60%),
     var(--bg);
-  background-attachment: fixed;
-  padding-bottom: calc(84px + env(safe-area-inset-bottom));
-  min-height: 100vh;
+  display: flex; flex-direction: column; height: 100%; height: 100dvh; overflow: hidden;
 }
+#scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding-bottom: 16px; }
 a { color: var(--gold-2); text-decoration: none; }
 ::selection { background: var(--gold); color: #111; }
 
 /* ---------- 上のバー ---------- */
 .top {
-  position: sticky; top: 0; z-index: 6; display: flex; align-items: center; gap: 10px;
+  flex: none; position: relative; z-index: 6; display: flex; align-items: center; gap: 10px;
   padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
   background: rgba(12, 14, 13, .82); backdrop-filter: saturate(140%) blur(14px); -webkit-backdrop-filter: saturate(140%) blur(14px);
   border-bottom: 1px solid var(--line);
@@ -251,7 +252,7 @@ input[type="file"] { display: none; }
 
 /* ---------- 下のナビ ---------- */
 .nav {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: flex;
+  flex: none; position: relative; z-index: 6; display: flex;
   background: rgba(12, 14, 13, .9); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
   border-top: 1px solid var(--line); padding: 4px 4px env(safe-area-inset-bottom);
 }
@@ -260,12 +261,11 @@ input[type="file"] { display: none; }
 .nav a.on { color: var(--gold); }
 .nav a.on::before { content: ""; position: absolute; top: -5px; left: 30%; right: 30%; height: 2px; border-radius: 2px; background: var(--gold); }
 .nudge {
-  position: fixed; left: 12px; right: 12px; bottom: calc(70px + env(safe-area-inset-bottom)); z-index: 5;
+  flex: none; display: block; margin: 6px 12px;
   background: rgba(22, 26, 24, .96); color: var(--gold-2); border: 1px solid rgba(224, 178, 74, .45); text-align: center; font-size: 12.5px; font-weight: 700; border-radius: 12px; padding: 9px;
   box-shadow: 0 10px 30px -10px rgba(0, 0, 0, .8);
 }
 .nudge[hidden] { display: none; }
-body.has-nudge { padding-bottom: calc(130px + env(safe-area-inset-bottom)); }
 #toast {
   position: fixed; left: 50%; bottom: calc(90px + env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(16px);
   background: var(--text); color: #111; padding: 9px 20px; border-radius: 999px; font-size: 13.5px; font-weight: 700;

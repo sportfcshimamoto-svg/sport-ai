@@ -12,11 +12,12 @@ import {
 } from '../lib/coach.js?v=20261206d';
 import { figureHtml } from '../lib/figure.js';
 import { api as nitteiApi } from '../lib/nittei.js';
-import { initRecord } from './record.js?v=20261219d';
+import { initRecord } from './record.js?v=20261219e';
 
 const KEY = 'sport-coach:v1';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const scr = $('#scroll');   // 動くのはこの中だけ。上のバーと下のタブは動かない
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const br = (s) => esc(s).replace(/\n/g, '<br>');
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
@@ -45,7 +46,7 @@ async function loadStaff() {
   try { localStorage.setItem(STAFF_KEY, text); } catch { /* 入らなくても今回は出す */ }
   setStaff(s);
   // 書いているとちゅうなら、かき直さない（次に開いたときに出る）
-  if (!document.activeElement?.matches?.('input, textarea, select')) { const y = scrollY; route(); scrollTo(0, y); }
+  if (!document.activeElement?.matches?.('input, textarea, select')) { const y = scr.scrollTop; route(); scr.scrollTo(0, y); }
 }
 let saveTimer = 0;
 function save(now = false) {
@@ -77,7 +78,7 @@ async function loadThemes() {
     const t = r.themes || {};
     if (JSON.stringify(t) === JSON.stringify(data.coachThemes || {})) return;
     data.coachThemes = t; save(true);
-    if (!document.activeElement?.matches?.('input, textarea, select')) { const y = scrollY; route(); scrollTo(0, y); }
+    if (!document.activeElement?.matches?.('input, textarea, select')) { const y = scr.scrollTop; route(); scr.scrollTo(0, y); }
   } catch { /* 電波がないときは前の分 */ }
 }
 const monthAdd = (key, n) => { const [y, m] = key.split('-').map(Number); return ymd(new Date(y, m - 1 + n, 1)).slice(0, 7); };
@@ -135,7 +136,7 @@ const app = $('#app');
 function route() {
   const [name, arg] = (location.hash.slice(1) || 'games').split('/');
   $$('.nav a').forEach((a) => a.classList.toggle('on', a.dataset.p === (({ player: 'players', game: 'games', train: 'games', drills: 'day', memos: 'day' })[name] || name)));
-  window.scrollTo(0, 0);
+  scr.scrollTo(0, 0);
   if (name === 'games') return rec.drawGames(arg);
   if (name === 'game') return rec.drawGame(decodeURIComponent(arg || ''));
   if (name === 'train') return rec.drawTrain(decodeURIComponent(arg || ''));
@@ -367,7 +368,7 @@ function drawDrills(edit = null) {
     save(); toast(edit?.id ? '直しました' : '練習の箱に足しました'); drawDrills();
   };
   $('#dcancel')?.addEventListener('click', () => drawDrills());
-  $$('[data-edit]').forEach((b) => b.onclick = () => { drawDrills(data.drills.find((x) => x.id === b.dataset.edit)); window.scrollTo(0, 0); });
+  $$('[data-edit]').forEach((b) => b.onclick = () => { drawDrills(data.drills.find((x) => x.id === b.dataset.edit)); scr.scrollTo(0, 0); });
   $$('[data-del]').forEach((b) => b.onclick = () => {
     const d = data.drills.find((x) => x.id === b.dataset.del);
     if (!confirm(`「${d.name}」を消しますか？（もどせません）`)) return;
@@ -554,9 +555,13 @@ function backupNudge() {
   const old = !data.backupAt || (new Date(today()) - new Date(data.backupAt)) / 86400000 > 30;
   const here = /^#(backup|game\/|train\/)/.test(location.hash);   // 試合の記録中はじゃまをしない
   $('#nudge').hidden = !(has && old && !here);
-  document.body.classList.toggle('has-nudge', !!(has && old && !here));
 }
 window.addEventListener('hashchange', backupNudge);
+// iPhoneは、文字を入れてキーボードを閉じたあと、画面ごと上にずれたままになることがある → もとにもどす（下のタブが消えないように）
+const settle = () => setTimeout(() => { if (!document.activeElement?.matches?.('input, textarea, select')) window.scrollTo(0, 0); }, 120);
+document.addEventListener('focusout', settle);
+window.addEventListener('hashchange', settle);
+document.addEventListener('visibilitychange', settle);
 
 route();
 backupNudge();
