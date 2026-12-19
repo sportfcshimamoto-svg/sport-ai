@@ -1,6 +1,6 @@
 {
-  "name": "SPORT トレーニング",
-  "short_name": "トレーニング",
+  "name": "SPORT 選手ノート",
+  "short_name": "選手ノート",
   "lang": "ja",
   "start_url": "./",
   "scope": "./",
