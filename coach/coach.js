@@ -12,7 +12,7 @@ import {
 } from '../lib/coach.js?v=20261206d';
 import { figureHtml } from '../lib/figure.js';
 import { api as nitteiApi } from '../lib/nittei.js';
-import { initRecord } from './record.js?v=20261219c';
+import { initRecord } from './record.js?v=20261219d';
 
 const KEY = 'sport-coach:v1';
 const $ = (s, el = document) => el.querySelector(s);
@@ -62,6 +62,14 @@ const NKEY = 'sport-ai:nittei:v1:pass';
 const npass = () => { try { return localStorage.getItem(NKEY) || sessionStorage.getItem(NKEY) || ''; } catch { return ''; } };
 const forgetPass = () => { try { localStorage.removeItem(NKEY); } catch { /* なし */ } };
 const themeApi = (req) => nitteiApi({ ...req, pass: npass() });
+/** 合言葉を確かめて、このスマホに覚える（「テーマ」とカレンダーの両方から）。だめなら知らせて false */
+async function setPass(v) {
+  try { localStorage.setItem(NKEY, v); } catch { /* なし */ }
+  try {
+    const r = await themeApi({ action: 'coachThemes' });
+    data.coachThemes = r.themes || {}; save(true); toast('覚えました'); return true;
+  } catch (e) { forgetPass(); toast(e.badPass ? '合言葉がちがいます' : e.message); return false; }
+}
 async function loadThemes() {
   if (!npass()) return;
   try {
@@ -140,7 +148,9 @@ function route() {
   return drawDay(arg && /^\d{4}-\d{2}-\d{2}$/.test(arg) ? arg : today());
 }
 window.addEventListener('hashchange', route);
-const rec = initRecord({ getData: () => data, save, toast, go: (h) => go(h), today, md, uid, app, askHtml, api: themeApi, hasPass: () => !!npass() });
+// 左上のスポルトン：どの画面からでもトップ（ノートの、きょう）にもどる
+$('#home').onclick = (e) => { e.preventDefault(); go('games'); };
+const rec = initRecord({ getData: () => data, save, toast, go: (h) => go(h), today, md, uid, app, askHtml, api: themeApi, hasPass: () => !!npass(), setPass });
 const go = (h) => { if (location.hash === '#' + h) route(); else location.hash = h; };
 
 // ================= きょう（1日の画面） =================
@@ -457,12 +467,8 @@ function drawThemes() {
   $('#npsave')?.addEventListener('click', async () => {
     const v = $('#npass').value.trim();
     if (!v) return;
-    try { localStorage.setItem(NKEY, v); } catch { /* なし */ }
-    try {
-      const r = await themeApi({ action: 'coachThemes' });
-      data.coachThemes = r.themes || {}; save(true); toast('覚えました'); rec.loadCal();
-    } catch (e) { forgetPass(); toast(e.badPass ? '合言葉がちがいます' : e.message); return; }
-    drawThemes();
+    if (!await setPass(v)) return;
+    rec.loadCal(); drawThemes();
   });
   $$('[data-save]').forEach((b) => b.onclick = async () => {
     const key = b.dataset.save;

@@ -20,7 +20,7 @@ const gameGrades = (g) => `${g.grades.join(',')}年`;
 const clockText = (s) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const CAL_KEY = 'sport-coach:cal2';
 
-export function initRecord({ getData, save, toast, go, today, md, uid, app, askHtml, api, hasPass }) {
+export function initRecord({ getData, save, toast, go, today, md, uid, app, askHtml, api, hasPass, setPass }) {
   const D = () => { const d = getData(); d.games ||= []; d.trains ||= []; return d; };
   const nameOf = (id) => D().players.find((p) => p.id === id)?.name || (id ? '（消した選手）' : 'あき');
   const gameOf = (id) => D().games.find((g) => g.id === id);
@@ -35,6 +35,7 @@ export function initRecord({ getData, save, toast, go, today, md, uid, app, askH
   try { cal = JSON.parse(localStorage.getItem(CAL_KEY) || '{}') || {}; localStorage.removeItem('sport-coach:cal'); } catch { /* なし */ }
   let cur = '';         // えらんでいる日
   let calNote = '';     // 「読んでいます」など
+  let badPass = false;  // 覚えている合言葉がちがう（変えたとき）→ 入れる欄をもう一度出す
   const onHome = () => /^#?(games(\/.*)?)?$/.test(location.hash);
   const showNote = (t) => { calNote = t; const el = $('#calnote'); if (el) el.textContent = t; };
   async function loadMonth(month) {
@@ -45,12 +46,13 @@ export function initRecord({ getData, save, toast, go, today, md, uid, app, askH
       const r = await api({ action: 'list', month });
       const list = readMonth([...(r.events || []), ...(r.live || [])], month);
       const same = JSON.stringify(list) === JSON.stringify(cal[month]);
-      cal[month] = list;
+      cal[month] = list; badPass = false;
       for (const k of Object.keys(cal).sort().slice(0, -12)) if (k !== month) delete cal[k];
       try { localStorage.setItem(CAL_KEY, JSON.stringify(cal)); } catch { /* 入らなくてもよい */ }
       if (mine()) { calNote = ''; if (same) showNote(''); else { const y = scrollY; drawGames(cur); scrollTo(0, y); } }
     } catch (e) {
-      if (mine()) showNote(e?.badPass ? '合言葉がちがうので、カレンダーを読めませんでした（「テーマ」で入れなおせます）' : `カレンダーを読めませんでした${cal[month] ? '（前に読んだ分を出しています）' : '。電波のよい所でひらきなおしてください'}`);
+      if (e?.badPass) { badPass = true; calNote = ''; if (mine() && !$('#calpass')) { const y = scrollY; drawGames(cur); scrollTo(0, y); } return; }
+      if (mine()) showNote(`カレンダーを読めませんでした${cal[month] ? '（前に読んだ分を出しています）' : '。電波のよい所でひらきなおしてください'}`);
     }
   }
   const loadCal = () => Promise.all([...new Set([today().slice(0, 7), (onHome() && cur ? cur : today()).slice(0, 7)])].map(loadMonth));
@@ -138,7 +140,8 @@ export function initRecord({ getData, save, toast, go, today, md, uid, app, askH
       <div class="cal-grid">${[...'日月火水木金土'].map((w) => `<em>${w}</em>`).join('')}${cells.join('')}</div>
       <p class="cal-key"><span><u class="g"></u>試合</span><span><u class="t"></u>練習</span><span><u class="g done"></u><u class="t done"></u>ノートあり</span></p>
       <p class="hint" id="calnote">${esc(calNote)}</p>
-      ${hasPass() ? '' : '<a class="hint cal-pass" href="#themes">カレンダーの練習・試合を出すには、「テーマ」で日程タブの合言葉を1回だけ入れてください →</a>'}</section>`;
+      ${hasPass() && !badPass ? '' : `<form class="cal-pass" id="calform"><p><b>${badPass ? '合言葉がちがうので、カレンダーを読めません。' : 'まだカレンダーを読めていないので、練習が出ません。'}</b><br>日程タブの合言葉を${badPass ? '入れなおしてください' : '1回だけ入れてください（Safariで入れていても、ホーム画面のアプリでは別にいります）'}。</p>
+        <div class="form-row"><input id="calpass" type="password" autocomplete="current-password" placeholder="合言葉" aria-label="日程タブの合言葉"><button class="btn main" id="calgo">覚える</button></div></form>`}</section>`;
   }
   function gameLine(g, i) {
     const s = scoreOf(g);
@@ -221,6 +224,18 @@ export function initRecord({ getData, save, toast, go, today, md, uid, app, askH
     ${list.length || d.trains.length ? '' : '<p class="hint">カレンダーの日にちをタップして、その日の練習・試合をノートします。その場で書いても、あとから書いてもOKです。</p>'}
     ${askHtml()}`;
     bindDay();
+    $('#calform')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const v = $('#calpass').value.trim(), b = $('#calgo');
+      if (!v || b.disabled) return;
+      b.disabled = true;
+      const ok = await setPass(v);
+      b.disabled = false;
+      if (!ok) return;
+      badPass = false;
+      if (onHome()) drawGames(cur);
+      loadCal();
+    });
     $$('#ngrades .chip').forEach((b) => b.onclick = () => { const y = scrollY; noteGrade = b.dataset.g; drawGames(cur); scrollTo(0, y); });
   }
 
