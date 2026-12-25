@@ -18,6 +18,8 @@ const forUser = () => REPORT_PAGE || location.hash === '#report';
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ fee: st.fee, me: st.me })); } catch { /* 覚えられなくても使える */ } };
 
 let sheet = {};        // 月 → 枠 [{ date, s, e, name, key }]（見本では写し。本物の表にはさわらない）
+let places = {};       // 月 → 日にち → よどいこのほかに時間が書いてある場所 ['緑地'…]（2026-12-26 本人）
+let plus = { d: '', t: 0 };   // 振り分け：足す日と時間
 let sample = null;
 let page = 'allot';
 let mAllot, mWins, mHalf, half = false, jn = { v: '', t: '' }, rows = [], loses = [];   // rows：これから表に入れる分（自分で選んだ分と、届いた報告）
@@ -73,7 +75,7 @@ function busy(n) { waits += n; document.body.classList.toggle('busy', waits > 0)
 const why = (e, t) => toast(e?.said ? e.message : t);
 let results = [];   // 表に入れた結果（ok / same / other / none）
 function apply(x) {
-  if (x.months) { sheet = sheetOf(x); real = x.real; anchor = x.anchor; results = x.results || []; trouble = ''; }
+  if (x.months) { sheet = sheetOf(x); places = x.places || {}; real = x.real; anchor = x.anchor; results = x.results || []; trouble = ''; }
   st.groups = x.groups; waiting = x.waiting; joined = x.joined; done = x.done; total = x.total; st.plans = x.plans; st.old = x.old; online = true; cleanPlans();
   return x.box;
 }
@@ -99,7 +101,7 @@ async function refresh(auto = false) {
     if (auto && now === seen) return;
     const s = sample && await readSample();   // 担当が表に入れた分も新しくする
     if (at !== ops || (auto && typing())) return;
-    if (s) sheet = sheetOf(s);
+    if (s) { sheet = sheetOf(s); places = s.places || {}; }
     takeBox(apply(x)); seen = now; draw();
   } catch (e) { if (!sample && !online && pass) { trouble = e.message; draw(); } /* 1回つながったあとは、今のまま */ }
 }
@@ -145,10 +147,12 @@ function startOf(month, depth = 0) {
 }
 function planOf(month, depth = 0) {
   const p = st.plans[month] || {};
-  const base = slotsOf(month).filter((s) => !s.added);   // あとから足した追加枠は、割り振りに数えない（順番がずれるため）
-  const all = [...base, ...(p.sent?.rows || []).filter((r) => !base.some((s) => s.key === r.key))].sort(byTime);
+  const base = Y.withPlaces(slotsOf(month).filter((s) => !s.added), places[month]);   // あとから足した追加枠は、割り振りに数えない（順番がずれるため）
+  const all = [...base];
+  for (const r of [...(p.sent?.rows || []), ...(p.extra || []).map(Y.parseKey)]) if (!all.some((s) => s.key === r.key)) all.push(r);   // extra：担当が足した日
+  all.sort(byTime);
   const told = p.sent && (depth || !p.changed);   // LINEで伝えた分。あとから直していなければ、そのまま出す
-  const usual = Y.usualSlots(all);
+  const usual = Y.usualSlots(all, places[month]);
   const on = told ? p.sent.rows : all.filter((s) => p.slots?.[s.key] ?? usual.has(s.key));
   const { rows: r, end } = Y.allot(on, startOf(month, depth), active(month));
   if (told) return { all, rows: p.sent.rows.map((x) => ({ ...x })), end };
@@ -164,9 +168,20 @@ const edit = (month) => (st.plans[month] ||= {});
 const monthBar = (m) => `<div class="month"><button data-mv="-1" aria-label="前の月">◀</button><h1><small>${m.slice(0, 4)}年</small>${Y.monthName(m)}</h1><button data-mv="1" aria-label="次の月">▶</button></div>`;
 const noSlots = '<div class="card"><p>この月は、グラウンドの表によどいこの枠がまだありません。</p></div>';
 
+/** 日にちを足す所（2026-12-26 本人「追加で日程を増やせるように」）。表にない日も、平日も足せる */
+const PLUS = [Y.SLOT_TIMES.slice(0, 2), Y.SLOT_TIMES.slice(2)];
+const placeOf = (d) => (places[d.slice(0, 7)]?.[d] || []).join('・');
+function plusCard(m, all) {
+  const free = Y.monthDates(m).filter((d) => !all.some((s) => s.date === d)), off = free.filter(Y.usualDay);
+  const op = (d) => `<option value="${d}"${d === plus.d ? ' selected' : ''}>${Y.md(d)}（${Y.wd(d)}）${placeOf(d) ? ' ' + esc(placeOf(d)) + 'あり' : ''}</option>`;
+  return `<div class="plus"><h3>日にちを足す</h3><div class="sels">
+    <label class="wide">日にち<select id="pd"><option value="">選ぶ</option><optgroup label="土日祝">${off.map(op).join('')}</optgroup><optgroup label="ほかの日">${free.filter((d) => !off.includes(d)).map(op).join('')}</optgroup></select></label>
+    <label class="wide">時間<select id="pt">${PLUS.map((x, i) => `<option value="${i}"${i === plus.t ? ' selected' : ''}>${Y.hm(x[0][0])}-${Y.hm(x[1][1])}</option>`).join('')}</select></label></div>
+    <div class="btns"><button class="btn" id="plus"${plus.d ? '' : ' disabled'}>この日を足す</button></div></div>`;
+}
 function viewAllot() {
   const m = mAllot, { all, rows: r } = planOf(m), n = groupsOf(m).map((g) => g.id);
-  if (!all.length) return monthBar(m) + noSlots;
+  if (!all.length) return monthBar(m) + noSlots + `<div class="card">${plusCard(m, all)}</div>`;
   const by = Object.fromEntries(r.map((x) => [x.key, x.pair]));
   const opt = (sel) => n.map((x, i) => `<option value="${i}"${i === sel ? ' selected' : ''}>${esc(x)}</option>`).join('');
   const p = st.plans[m] || {}, short = Y.notFull(r, active(m));
@@ -176,8 +191,9 @@ function viewAllot() {
     ${p.changed || p.sent ? `<p class="note">${p.changed && p.sent ? '直した分は、まだLINEで伝えていません。' : p.sent ? 'LINEで伝えた割り振りです。' : ''}</p>` : ''}
     ${check || p.changed ? '<div class="btns"><button class="btn" id="again">全員4枠で組み直す</button></div>' : ''}</div>
   <div class="card"><h2>抽選する枠</h2>
-    ${Y.datesOf(all).map((d) => `<div class="day"><h3>${Y.md(d)}（${Y.wd(d)}）</h3>${all.filter((s) => s.date === d).map((s) => { const g = by[s.key]; return `<div class="slot${g ? '' : ' off'}"><label><input type="checkbox" data-day="${s.key}"${g ? ' checked' : ''}>${Y.hm(s.s)}-${Y.hm(s.e)}</label>${g ? `<span class="gs">${g.map((x, i) => `<select data-pair="${s.key}" data-i="${i}" aria-label="${label(s)}の${i + 1}つ目のグループ">${opt(x)}</select>`).join('')}</span>` : '<small>抽選なし</small>'}</div>`; }).join('')}</div>`).join('')}
-    <p class="note">グラウンドの表によどいこの枠がある日と時間です。チェックを変えると、全員が4枠になるように組み直します。</p></div>
+    ${Y.datesOf(all).map((d) => `<div class="day"><h3><label><input type="checkbox" data-date="${d}"${all.some((s) => s.date === d && by[s.key]) ? ' checked' : ''}>${Y.md(d)}（${Y.wd(d)}）</label>${placeOf(d) ? `<small>${esc(placeOf(d))}あり</small>` : ''}</h3>${all.filter((s) => s.date === d).map((s) => { const g = by[s.key]; return `<div class="slot${g ? '' : ' off'}"><label><input type="checkbox" data-day="${s.key}"${g ? ' checked' : ''}>${Y.hm(s.s)}-${Y.hm(s.e)}</label>${g ? `<span class="gs">${g.map((x, i) => `<select data-pair="${s.key}" data-i="${i}" aria-label="${label(s)}の${i + 1}つ目のグループ">${opt(x)}</select>`).join('')}</span>` : '<small>抽選なし</small>'}</div>`; }).join('')}</div>`).join('')}
+    <p class="note">緑地か三小に時間がある日は、はじめから外してあります。日にちのチェックを外すと、その日は抽選しません。変えると、全員が4枠になるように組み直します。</p>
+    ${plusCard(m, all)}</div>
   <div class="card"><h2>LINEの文</h2><pre><span id="msg">${esc(Y.allotText(m, r, n))}</span></pre>
     <div class="btns"><button class="btn line" data-line="msg">LINEで送る</button><button class="btn" data-copy="msg">文をコピー</button></div>
     <p class="note">LINEがひらくので、「よどいこ申請」を選んで送ります。送ると、みんなの報告の画面にも、この割り振りが出ます。</p></div>`;
@@ -199,7 +215,7 @@ function whoFor(date) {
 /** LINEで報告する分：「もう1枠」でためた分と、いま選んでいる分 */
 function reportList() {
   const list = rows.filter((r) => r.own && r.status === 'ok' && r.date.startsWith(mWins) && r.key !== sel.k);
-  if (sel.k && sel.n) { const x = slotOf(sel.k); list.push({ date: x.date, s: x.s, e: x.e, name: sel.n, key: x.key }); }
+  if (sel.k && sel.n) { const x = slotOf(sel.k) || Y.parseKey(sel.k); list.push({ date: x.date, s: x.s, e: x.e, name: sel.n, key: x.key }); }
   return list;
 }
 /** この人の、この月の報告（表に入った分も） */
@@ -321,7 +337,7 @@ function viewWins() {
   if (forUser()) return monthBar(m) + me + todo + userCard() + mineCard;
   const ask = `<div class="card"><h2>報告をお願いするLINE</h2><pre><span id="ask">${esc(Y.askText(m, REPORT_URL()))}</span></pre>
     <div class="btns"><button class="btn line" data-line="ask">LINEで送る</button><button class="btn" data-copy="ask">文をコピー</button></div></div>`;
-  return monthBar(m) + inbox + ask + (slots.length ? pickCard(slots) + `
+  return monthBar(m) + inbox + ask + (slots.length ? pickCard([...slots, ...planOf(m).rows.filter((r) => !slotOf(r.key))].sort(byTime)) + `
   <div class="card"><h2>グラウンドの表（よどいこ）</h2>${table}${sample ? '<p class="note">見本なので、本物の表は変わりません。</p>' : ''}</div>` : noSlots) + `
   ${bad.length ? `<div class="card"><h2>確かめるもの</h2>${bad.map((r) => { const i = rows.indexOf(r); return `<div class="win"><b>${label(r)} ${esc(r.name)}</b><button class="x" data-del="${i}">消す</button>
       <small class="bad">${r.status === 'other' ? `表には「${esc(r.had)}」さんが入っています。上書きしません` : HINT[r.status]}</small>${r.status === 'noname' ? `<button class="btn full" data-slot="${r.key}">名前を選ぶ</button>` : ''}${r.status === 'none' && r.name && Y.SLOT_TIMES.some(([s, e]) => s === r.s && e === r.e) ? `<button class="btn full" data-fresh="${i}">新しい枠として足す</button>` : ''}</div>`; }).join('')}</div>` : ''}`;
@@ -458,12 +474,17 @@ $('#app').addEventListener('click', async (e) => {
   else if (b.dataset.hv) { mHalf = Y.addMonth(mHalf, +b.dataset.hv); draw(); }
   else if (b.dataset.mv) {
     const n = +b.dataset.mv;
-    if (page === 'allot') mAllot = Y.addMonth(mAllot, n); else { mWins = Y.addMonth(mWins, n); ex = { open: false, d: '', t: '' }; }
+    if (page === 'allot') { mAllot = Y.addMonth(mAllot, n); plus = { d: '', t: 0 }; } else { mWins = Y.addMonth(mWins, n); ex = { open: false, d: '', t: '' }; }
     draw();
   } else if (b.dataset.line) { openLine($('#' + b.dataset.line).textContent); if (page === 'allot') markSent(mAllot); }
   else if (b.dataset.copy) {
     try { await navigator.clipboard.writeText($('#' + b.dataset.copy).textContent); toast('コピーしました'); if (page === 'allot') markSent(mAllot); } catch { toast('コピーできませんでした。文を長押ししてください'); }
   } else if (b.id === 'again') { const p = change(mAllot); delete p.pairs; savePlan(mAllot); draw(); toast('組み直しました'); }
+  else if (b.id === 'plus') {
+    const p = change(mAllot), d = plus.d;
+    for (const s of Y.makeSlots(d, PLUS[plus.t])) { (p.extra ||= []).push(s.key); (p.slots ||= {})[s.key] = true; }
+    delete p.pairs; plus = { d: '', t: 0 }; savePlan(mAllot); draw(); toast(`${Y.md(d)}を足しました`);
+  }
   else if (b.id === 'other') { clearPick(); st.me = ''; save(); draw(); scrollTo(0, 0); }
   else if (b.id === 'rename') { joining = true; draw(); scrollTo(0, 0); }
   else if (b.id === 'join') {
@@ -527,7 +548,7 @@ $('#app').addEventListener('click', async (e) => {
     draw();
   } else if (b.id === 'unpick') { await dropRows(rows.filter((r) => r.key === sel.k)); sel = { d: '', k: '', n: '' }; restatus(); draw(); }
   else if (b.id === 'add') {
-    const x = slotOf(sel.k);
+    const x = slotOf(sel.k) || Y.parseKey(sel.k);
     await dropRows(rows.filter((r) => r.key === sel.k));
     rows.push({ date: x.date, s: x.s, e: x.e, name: sel.n, key: x.key, had: x.name, own: true });
     toast(`${label(x)} を足しました。次の枠を選べます`);
@@ -596,7 +617,13 @@ $('#app').addEventListener('change', async (e) => {
     }
     draw(); $('#' + t.id).focus({ preventScroll: true }); return;
   }
-  if (d.day) { const p = change(mAllot); (p.slots ||= {})[d.day] = t.checked; delete p.pairs; }
+  if (t.id === 'pd' || t.id === 'pt') { if (t.id === 'pd') plus.d = t.value; else plus.t = +t.value; draw(); $('#' + t.id).focus({ preventScroll: true }); return; }
+  if (d.date) {   // 日にちごと外す・もどす。足した日を外したら、一覧からも消す
+    const own = planOf(mAllot).all.filter((s) => s.date === d.date), two = own.filter((s) => s.s < 780), p = change(mAllot);
+    own.forEach((s) => { (p.slots ||= {})[s.key] = t.checked && (two.length ? two.includes(s) : true); });
+    if (!t.checked && p.extra) p.extra = p.extra.filter((k) => Y.parseKey(k).date !== d.date);
+    delete p.pairs;
+  } else if (d.day) { const p = change(mAllot); (p.slots ||= {})[d.day] = t.checked; delete p.pairs; }
   else if (d.pair) { const p = [...planOf(mAllot).rows.find((r) => r.key === d.pair).pair]; p[+d.i] = +t.value; (change(mAllot).pairs ||= {})[d.pair] = p; }
   else if (t.id === 'fee') st.fee = Math.max(0, +t.value || 0);
   else if (d.g) { try { await api('member', [{ g: +d.g, k: +d.k, name: t.value.trim() }]); } catch { toast('直せませんでした。もう一度入れてください'); } return; }
@@ -610,7 +637,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && st
 
 (async () => {
   try { sample = await readSample(); } catch { /* 見本なし */ }
-  if (sample) { sheet = sheetOf(sample); anchor = sample.anchor; $('#sample').hidden = false; }
+  if (sample) { sheet = sheetOf(sample); places = sample.places || {}; anchor = sample.anchor; $('#sample').hidden = false; }
   st.groups ||= sample?.groups || 'ABCDEFGHIJK'.split('').map((id) => ({ id, members: ['', ''] }));
   firstMonths();
   // 事務局アプリのトップの知らせから来たとき：その画面と月をひらく（?p=wins&m=2027-02）

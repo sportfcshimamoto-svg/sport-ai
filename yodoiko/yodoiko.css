@@ -48,6 +48,12 @@ input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--main); fle
 .day { padding: 14px 0; border-top: 1px solid var(--line); }
 .day:first-of-type { border-top: 0; padding-top: 0; }
 .day h3 { margin: 0; font-size: 18px; font-weight: 900; color: var(--deep); }
+.day h3 { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.day h3 label { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.day h3 small { color: var(--muted); font-size: 14px; font-weight: 700; }
+.day .slot { padding-left: 14px; }
+.plus { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; }
+.plus h3 { margin: 0 0 10px; font-size: 18px; font-weight: 900; color: var(--deep); }
 .slot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
 .slot label { display: flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .slot.off { color: var(--muted); }
