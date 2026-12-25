@@ -20,7 +20,7 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ fee: st.fe
 let sheet = {};        // 月 → 枠 [{ date, s, e, name, key }]（見本では写し。本物の表にはさわらない）
 let sample = null;
 let page = 'allot';
-let mAllot, mWins, mHalf, half = false, rows = [], loses = [];   // rows：これから表に入れる分（自分で選んだ分と、届いた報告）
+let mAllot, mWins, mHalf, half = false, jn = { v: '', t: '' }, rows = [], loses = [];   // rows：これから表に入れる分（自分で選んだ分と、届いた報告）
 let result = '', picks = new Set(), ex = { open: false, d: '', t: '' };   // 各利用者用：'win'（当選）か 'lose'（落選）と、選んだ枠（いくつでも）　ex：追加枠
 let sel = { d: '', k: '', n: '' };   // sel：プルダウンで選んでいる日・枠・名前
 
@@ -263,13 +263,19 @@ function pickCard(slots) {
     <p class="note">押すとLINEがひらき、「届いた報告」にも入ります。</p></div>`;
 }
 /** 各利用者用：はじめに1回だけ、名前を登録する（2026-12-25 本人「登録したら、私用のアプリに自動で足されるように」「名前を選ぶはいらない。全員最初に登録してもらう」） */
+// 2026-12-26 本人「名前を選ぶタブを残しといたらよかった」：一覧から選ぶ。一覧にない人だけ、名前を入れる
+const NEW = '*';
 function viewJoin() {
+  const list = members();
+  if (jn.v && jn.v !== NEW && !list.includes(jn.v)) jn.v = '';
+  const typing = jn.v === NEW || !list.length;
   return `<div class="month"><h1>はじめに名前を登録</h1></div>
   <div class="card"><div class="sels">
-    <label class="wide">自分の名前（名字）<input type="text" id="jt" maxlength="12" autocomplete="off"></label>
+    ${list.length ? `<label class="wide">自分の名前<select id="js"><option value="">選ぶ</option>${list.map((x) => `<option value="${esc(x)}"${x === jn.v ? ' selected' : ''}>${esc(x)}${joined.includes(x) ? '（登録ずみ）' : ''}</option>`).join('')}<option value="${NEW}"${jn.v === NEW ? ' selected' : ''}>一覧に名前がない</option></select></label>` : ''}
+    ${typing ? `<label class="wide">名字を入れてください<input type="text" id="jt" maxlength="12" autocomplete="off" value="${esc(jn.t)}"></label>` : ''}
     </div>
     <div class="btns"><button class="btn main" id="join">この名前で登録する</button></div>
-    <p class="note">登録は、はじめの1回だけです。全員の登録がそろうと、グループがこの画面に出ます。</p><p class="note">同じ名字の人がいるときは、「山田た」のように下の名前の1文字を足してください。</p></div>`;
+    <p class="note">登録は、はじめの1回だけです。全員の登録がそろうと、グループがこの画面に出ます。</p>${typing ? '<p class="note">同じ名字の人がいるときは、「山田た」のように下の名前の1文字を足してください。</p>' : ''}</div>`;
 }
 function viewWins() {
   if (forUser() && !online) return '<div class="card"><p>読みこんでいます。このまま変わらないときは、ひらき直してください。</p></div>';
@@ -414,7 +420,7 @@ const thisMonth = () => { const d = new Date(); return d.getFullYear() + '-' + S
 
 /** はじめに出す月：報告は来月、振り分けは再来月（10日までは来月） */
 function firstMonths() { mHalf = Y.halfStart(Y.addMonth(thisMonth(), -1)); mWins = Y.addMonth(thisMonth(), 1); mAllot = Y.addMonth(thisMonth(), new Date().getDate() <= 10 ? 1 : 2); }   // 1月分は12月8日に送っていた → 12月後半に見るのは2月分
-const clearPick = () => { joining = false; result = ''; picks.clear(); ex = { open: false, d: '', t: '' }; sel = { d: '', k: '', n: '' }; };
+const clearPick = () => { joining = false; jn = { v: '', t: '' }; result = ''; picks.clear(); ex = { open: false, d: '', t: '' }; sel = { d: '', k: '', n: '' }; };
 /** スポルトンを押すと、このアプリのはじめの画面へ（2026-12-25 本人）。各利用者は各利用者用のまま。担当が「見てみる」で来たときは担当用へ */
 let peek = false;
 $('#home').addEventListener('click', () => {
@@ -446,17 +452,19 @@ $('#app').addEventListener('click', async (e) => {
   else if (b.id === 'other') { clearPick(); st.me = ''; save(); draw(); scrollTo(0, 0); }
   else if (b.id === 'rename') { joining = true; draw(); scrollTo(0, 0); }
   else if (b.id === 'join') {
-    let name = $('#jt').value.replace(/[\s　]/g, '');
-    if (!name) return toast('名前を入れてください');
+    const chosen = $('#js')?.value || '', listed = chosen && chosen !== NEW;
+    let name = listed ? chosen : ($('#jt')?.value || '').replace(/[\s　]/g, '');
+    if (!name) return toast($('#jt') ? '名前を入れてください' : '名前を選んでください');
     // はじめから一覧にいる人は、その名前につなぐ（「○○」→「○○コーチ」、「○○太郎」→「○○」）。二重に足さない
     try { takeBox(await api('list')); } catch { return toast('登録できませんでした。もう一度押してください'); }
     const all = members().filter((x) => !(joining && x === st.me)), key = Y.nameKey(name), same = all.find((x) => Y.nameKey(x) === key), near = all.filter((x) => key.startsWith(Y.nameKey(x)));
-    if (same) name = same;
+    if (listed) { /* 選んだ名前のまま */ }
+    else if (same) name = same;
     else if (all.some((x) => x.startsWith(key))) return toast('同じ名字の人がいます。下の名前の1文字を足してください');
     else if (near.length === 1 && confirm(`一覧の「${near[0]}」さんですか？\n（ちがう人なら「キャンセル」）`)) name = near[0];
-    if (name !== st.me && joined.includes(name) && !confirm(`「${name}」さんは、もう登録されています。\nご本人なら「OK」を押してください。\n（ちがう人なら「キャンセル」を押して、下の名前の1文字を足してください）`)) return;
+    if (name !== st.me && joined.includes(name) && !confirm(`「${name}」さんは、もう登録されています。\nご本人なら「OK」を押してください。\n（ちがう人なら「キャンセル」を押して、${listed ? '自分の名前を選び直してください' : '下の名前の1文字を足してください'}）`)) return;
     try { takeBox(await api('join', [{ name, was: joining ? st.me : '' }])); } catch (err) { return why(err, '登録できませんでした。もう一度押してください'); }
-    st.me = name; joining = false; save(); draw(); scrollTo(0, 0); toast(done && myGroup() ? `登録しました。${myGroup().id}グループです` : '登録しました');
+    st.me = name; joining = false; jn = { v: '', t: '' }; save(); draw(); scrollTo(0, 0); toast(done && myGroup() ? `登録しました。${myGroup().id}グループです` : '登録しました');
   } else if (b.dataset.unjoin) {
     if (!confirm(`${b.dataset.unjoin}さんの登録を消しますか？`)) return;
     try { await api('unjoin', [{ name: b.dataset.unjoin }]); } catch { return toast('消せませんでした'); }
@@ -550,7 +558,8 @@ $('#app').addEventListener('click', async (e) => {
 });
 $('#app').addEventListener('change', async (e) => {
   const t = e.target, d = t.dataset;
-  if (t.id === 'jt') return;
+  if (t.id === 'jt') { jn.t = t.value; return; }
+  if (t.id === 'js') { jn.v = t.value; draw(); $(jn.v === NEW ? '#jt' : '#js')?.focus({ preventScroll: true }); return; }
   if (t.id === 'total') {
     const n = +t.value;
     if (n <= joined.length && !confirm(`もう${joined.length}人登録しているので、すぐにグループに分かれます。いいですか？`)) return draw();
