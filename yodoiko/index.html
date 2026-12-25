@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<title>よどいこ係</title>
+<link rel="icon" type="image/png" href="../img/favicon.png">
+<link rel="apple-touch-icon" href="../img/icon-180.png">
+<meta name="apple-mobile-web-app-title" content="よどいこ係">
+<meta name="theme-color" content="#8fd05e">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800;900&display=swap">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="yodoiko.css">
+</head>
+<body>
+<header class="top">
+  <svg class="pitch" viewBox="0 0 400 130" preserveAspectRatio="xMaxYMid slice" aria-hidden="true"><g fill="none" stroke="#fff" stroke-width="3"><path d="M-400 118H400M352-20V118"/><circle cx="352" cy="118" r="46"/></g><circle cx="352" cy="118" r="5" fill="#fff"/></svg>
+  <div class="in"><button id="home" aria-label="トップにもどる"><img src="../img/logo.png" alt=""><span><small>SPORT FC</small><b id="title">よどいこ係</b></span></button><span id="sample" hidden>見本</span></div>
+</header>
+<nav id="nav" aria-label="メニュー">
+  <button data-p="allot">振り分け</button><button data-p="wins">報告</button><button data-p="refund">返金</button><button data-p="people">係の人</button>
+</nav>
+<main id="app"></main>
+<div id="toast" role="status"></div>
+<script type="module" src="yodoiko.js"></script>
+</body>
+</html>

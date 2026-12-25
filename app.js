@@ -414,11 +414,13 @@ function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.ad
 // ---------- タブ ----------
 async function showTab(name) {
   document.querySelectorAll('#tabs [data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+  { const n = $('#tabs'), b = n.querySelector('.active'); if (b) n.scrollLeft = b.offsetLeft - n.offsetLeft - (n.clientWidth - b.offsetWidth) / 2; }   // 選んだタブを、横の列の見える所に出す
   if (name !== 'home') { try { localStorage.setItem(KEY + ':tab', name); } catch { /* なし */ } }
   // 2026-12-18 スマホがページを読み直しても、いまのタブにもどれるように（10分以内なら）
   try { sessionStorage.setItem(KEY + ':now', JSON.stringify({ name, at: Date.now() })); } catch { /* なし */ }
   window.scrollTo(0, 0);
   document.body.classList.toggle('is-home', name === 'home');
+  document.body.classList.toggle('is-yodoiko', name === 'yodoiko');
   // スマホの上の帯（時計のところ）の色：トップは空色、ほかは今までの紫
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', '#7cc8ff');
   try {
@@ -437,6 +439,8 @@ async function showTab(name) {
     } else if (name === 'nittei') {
       const { renderNittei } = await import('./nittei.js');
       renderNittei($('#app'), { toast, download });
+    } else if (name === 'yodoiko') {
+      renderYodoiko();
     } else if (name === 'home') {
       renderHome();
     } else {
@@ -469,6 +473,15 @@ function tabFailed(name, err) {
   </section>`;
   $('#btn-retry').addEventListener('click', () => location.reload());
 }
+/** よどいこ係（担当用）：yodoiko/ の画面を、タブの中にそのまま出す（2026-12-25 本人「事務局にタブを追加して」）。画面の残りの高さいっぱいに広げ、中だけが動く */
+let ykOpen = '';   // トップの知らせからひらくときの、画面と月（?p=wins&m=2027-02）
+function renderYodoiko() {
+  $('#app').innerHTML = '<iframe class="yk-frame" src="yodoiko/index.html' + esc(ykOpen) + '" title="よどいこ係" allow="clipboard-write"></iframe>';
+  ykOpen = '';
+  const f = $('.yk-frame');
+  const fit = () => { if (!f.isConnected) { removeEventListener('resize', fit); return; } f.style.height = Math.max(420, innerHeight - f.getBoundingClientRect().top - scrollY) + 'px'; };
+  fit(); addEventListener('resize', fit);
+}
 // ---------- トップページ ----------
 const ICONS = {
   cup: '<path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3M12 14v4M8 20h8"/>',
@@ -477,6 +490,7 @@ const ICONS = {
   insta: '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17" cy="7" r=".6" fill="currentColor"/>',
   kaikei: '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18M7 15h4"/><path d="M16 3.5l-9 2.5"/>',
   nittei: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/><path d="M8 14h2M12 14h2M16 14h.01M8 17h2M12 17h2"/>',
+  yodoiko: '<path d="M3 19V6h18v13"/><path d="M3 10h18M3 14.5h18M7.5 6v13M12 6v13M16.5 6v13"/>',
 };
 const MENU = [
   { tab: 'cup', en: 'TOURNAMENT', name: '大会（SPORT CUP）', desc: '要項・リーグ表・タイムスケジュール・掲示用・優秀選手賞・審判カードを、まとめてPDFに。' },
@@ -485,6 +499,7 @@ const MENU = [
   { tab: 'insta', en: 'INSTAGRAM', name: 'Instagram', desc: 'AI社員が作るインスタの下書き。自分で1本作ることもできる。' },
   { tab: 'kaikei', en: 'ACCOUNTING', name: '会計', desc: '立替の入力と、返金の一覧・チェック。' },
   { tab: 'nittei', en: 'SCHEDULE', name: '日程', desc: '日にちを選んで「いつものセット」を押すだけで、Googleカレンダーに練習の予定が入る。' },
+  { tab: 'yodoiko', en: 'GROUND', name: 'よどいこ係', desc: '抽選の振り分け、届いた当選をグラウンドの表へ、返金の回数まで。' },
 ];
 const icon = (k) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[k]}</svg>`;
 function renderHome() {
@@ -587,7 +602,8 @@ async function loadSecretary(list) {
           <p>${esc(n.body)}</p>
         </div>
         ${String(n.id).startsWith('tm?') ? `<button class="btn btn-main cs-tm" data-id="${esc(n.id)}">TMタブで見る</button>` : ''}
-        ${n.button ? `<button class="btn ${String(n.id).startsWith('tm?') ? 'btn-sub' : 'btn-main'} cs-done" data-id="${esc(n.id)}">${esc(n.button)}</button>` : ''}
+        ${String(n.id).startsWith('yodoiko?') ? `<button class="btn btn-main cs-yk" data-id="${esc(n.id)}">よどいこ係をひらく</button>` : ''}
+        ${n.button ? `<button class="btn ${/^(tm|yodoiko)\?/.test(n.id) ? 'btn-sub' : 'btn-main'} cs-done" data-id="${esc(n.id)}">${esc(n.button)}</button>` : ''}
       </div>`).join('')}</div>`
       : '<p class="cs-none">いま、やることはありません。</p>'}`;
   // TMのタイムスケジュール：お知らせの id（「tm?d=…&g=…&vs=…」）の中身を TMタブに入れてひらく（2026年11月28日 本人「確認作業だけをわたしが」）
@@ -606,11 +622,13 @@ async function loadSecretary(list) {
       toast('ひらけませんでした：' + err.message);
     }
   }));
+  // よどいこ：お知らせの id（「yodoiko?p=wins&m=2027-02」）の画面と月をひらく（2026年12月26日 本人）
+  box.querySelectorAll('.cs-yk').forEach((b) => b.addEventListener('click', () => { ykOpen = b.dataset.id.slice(7); showTab('yodoiko'); }));
   box.querySelectorAll('.cs-done').forEach((b) => b.addEventListener('click', async () => {
     b.disabled = true;
     try {
       const out = await api.instaApi({ action: 'noticeDone', id: b.dataset.id });
-      toast(String(b.dataset.id).startsWith('tm?') ? 'おつかれさまです' : 'おつかれさまです。予定表に「済」と書いておきます');
+      toast(/^(tm|yodoiko)\?/.test(b.dataset.id) ? 'おつかれさまです' : 'おつかれさまです。予定表に「済」と書いておきます');
       loadSecretary(out.notices || []);
     } catch (err) {
       b.disabled = false;
