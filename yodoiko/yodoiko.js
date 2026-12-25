@@ -263,6 +263,16 @@ function pickCard(slots) {
     <p class="note">押すとLINEがひらき、「届いた報告」にも入ります。</p></div>`;
 }
 /** 各利用者用：はじめに1回だけ、名前を登録する（2026-12-25 本人「登録したら、私用のアプリに自動で足されるように」「名前を選ぶはいらない。全員最初に登録してもらう」） */
+/** 「はい」「いいえ」で聞く。「はい」のときだけ true（閉じたときは「いいえ」と同じ） */
+function askYes(title, text) {
+  return new Promise((ok) => {
+    const d = document.createElement('dialog');
+    d.className = 'ask'; d.setAttribute('aria-labelledby', 'askt');
+    d.innerHTML = `<form method="dialog"><h2 id="askt">${esc(title)}</h2><p>${esc(text)}</p><div class="btns two"><button class="btn" value="no">いいえ</button><button class="btn main" value="yes">はい</button></div></form>`;
+    d.addEventListener('close', () => { d.remove(); ok(d.returnValue === 'yes'); });
+    document.body.append(d); d.showModal();
+  });
+}
 // 2026-12-26 本人「名前を選ぶタブを残しといたらよかった」：一覧から選ぶ。一覧にない人だけ、名前を入れる
 const NEW = '*';
 function viewJoin() {
@@ -274,8 +284,9 @@ function viewJoin() {
     ${list.length ? `<label class="wide">自分の名前<select id="js"><option value="">選ぶ</option>${list.map((x) => `<option value="${esc(x)}"${x === jn.v ? ' selected' : ''}>${esc(x)}${joined.includes(x) ? '（登録ずみ）' : ''}</option>`).join('')}<option value="${NEW}"${jn.v === NEW ? ' selected' : ''}>一覧に名前がない</option></select></label>` : ''}
     ${typing ? `<label class="wide">名字を入れてください<input type="text" id="jt" maxlength="12" autocomplete="off" value="${esc(jn.t)}"></label>` : ''}
     </div>
+    ${jn.no ? '<p class="notyet" role="alert"><b>まだ登録していません。</b><br>よどいこの登録がすんでいないと、抽選に参加できません。すませてから、もう一度登録してください。</p>' : ''}
     <div class="btns"><button class="btn main" id="join">この名前で登録する</button></div>
-    <p class="note">登録は、はじめの1回だけです。全員の登録がそろうと、グループがこの画面に出ます。</p>${typing ? '<p class="note">同じ名字の人がいるときは、「山田た」のように下の名前の1文字を足してください。</p>' : ''}</div>`;
+    <p class="note">登録は、はじめの1回だけです。${done ? '登録すると、あなたのグループが出ます。' : '全員の登録がそろうと、グループがこの画面に出ます。'}</p>${typing ? '<p class="note">同じ名字の人がいるときは、「山田た」のように下の名前の1文字を足してください。</p>' : ''}</div>`;
 }
 function viewWins() {
   if (forUser() && !online) return '<div class="card"><p>読みこんでいます。このまま変わらないときは、ひらき直してください。</p></div>';
@@ -360,13 +371,17 @@ function viewRefund() {
 
 // ---------- 係の人 ----------
 const REPORT_URL = () => new URL('report.html', location.href.split(/[?#]/)[0]).href;
-const INVITE = () => 'よどいこの抽選の報告は、このページからお願いします。\nはじめに、合言葉と名前を入れてください。\n' + REPORT_URL();
+const INVITE = () => 'よどいこの抽選の報告は、このページからお願いします。\nはじめに合言葉を入れて、自分の名前を選んで登録してください。\nよどいこの登録がまだの人は、先にそちらをすませてください。\n' + REPORT_URL();
 function viewPeople() {
   const seats = st.groups.map((g, i) => { const m = g.members.filter(Boolean); return { v: i, n: m.length, t: `${g.id}（${m.length ? m.join('・') : 'だれもいません'}）` }; }).sort((a, b) => (a.n < 2 ? 0 : 1) - (b.n < 2 ? 0 : 1) || a.v - b.v);
   const opts = (list) => list.map((x) => `<option value="${x.v}">${esc(x.t)}</option>`).join('');
   const free = seats.filter((x) => x.n < 2), full = seats.filter((x) => x.n >= 2);
   const nums = Array.from({ length: 49 }, (_, i) => i + 4).filter((n) => n >= joined.length);
-  const reg = done ? `<div class="card"><h2>グループ分けがすみました</h2><p>みんなの画面に、自分のグループが出ています。</p><div class="btns"><button class="btn" id="split">くじ引きで分け直す</button></div></div>`
+  // 2026-12-26 本人：LINEで決まっている組を今年度はそのまま使う。だれが登録したかだけ見る
+  const all = members(), yet = all.filter((x) => !joined.includes(x));
+  const reg = done ? `<div class="card"><h2>登録した人　${joined.length}／${all.length}人</h2>
+    ${joined.length ? `<div class="names">${joined.map((x) => `<button data-unjoin="${esc(x)}" aria-label="${esc(x)}さんの登録を消す">${esc(x)} ✕</button>`).join('')}</div>` : '<p>まだだれも登録していません。</p>'}
+    ${yet.length ? `<p class="note">まだの人：${yet.map(esc).join('、')}</p>` : '<p class="note">全員の登録がすみました。</p>'}</div>`
     : `<div class="card"><h2>登録した人　${joined.length}／${total}人</h2>
     ${joined.length ? `<div class="names">${joined.map((x) => `<button data-unjoin="${esc(x)}" aria-label="${esc(x)}さんの登録を消す">${esc(x)} ✕</button>`).join('')}</div>` : '<p>まだだれも登録していません。</p>'}
     <div class="sels"><label class="wide">全員の人数<select id="total">${nums.map((n) => `<option value="${n}"${n === total ? ' selected' : ''}>${n}人</option>`).join('')}</select></label></div>
@@ -378,7 +393,7 @@ function viewPeople() {
   return `<div class="month"><h1>係の人</h1></div>${reg}${wait}<div class="card"><h2>${done ? 'グループ' : '今までのグループ'}</h2>
     ${st.groups.map((g, i) => `<div class="grp"><b>${esc(g.id)}</b>${g.members.concat('', '').slice(0, Math.max(2, g.members.length)).map((_, k) => `<input type="text" data-g="${i}" data-k="${k}" value="${esc(g.members[k] || '')}" aria-label="${esc(g.id)}の${k + 1}人目">`).join('')}</div>`).join('')}
     <div class="btns"><button class="btn" id="addg">グループをふやす</button><button class="btn" id="delg"${st.groups.length > 2 ? '' : ' disabled'}>さいごのグループをへらす</button></div>
-    <p class="note">${done ? 'あとから登録した人は「グループがまだの人」に出ます。グループを選んで入れてください。' : 'グループ分けがすむと、新しいグループに入れかわります。'}</p></div>
+    <p class="note">${done ? '一覧にない人が登録すると、グループを足して自動で入ります。やめた人は、ここの名前を消してください。' : 'グループ分けがすむと、新しいグループに入れかわります。'}</p>${done ? '<button class="more" id="split">くじ引きで組を作り直す（年度がかわるときなど）</button>' : ''}</div>
   <div class="card"><h2>各利用者用の画面</h2><p>係のみなさんに配るのは、この画面です。名前の登録と、当選・落選の報告ができます。</p><a class="btn" href="#report">見てみる</a>
     ${!sample && real ? `<pre class="say"><span id="msg">${esc(INVITE())}</span></pre><div class="btns"><button class="btn line" data-line="msg">LINEで送る</button><button class="btn" data-copy="msg">文をコピー</button></div><p class="note">合言葉は、この文には入っていません。別に伝えてください。</p>` : ''}</div>
   ${!sample && !real ? '<div class="card"><h2>今は、表の写しで試しています</h2><p>名前は、Googleドライブの「【試し】よどいこ係 グラウンド予約の写し」に入ります。本物の表は変わりません。</p><div class="btns"><button class="btn" id="real">本物の表に切りかえる</button></div></div>' : ''}`;
@@ -463,6 +478,8 @@ $('#app').addEventListener('click', async (e) => {
     else if (all.some((x) => x.startsWith(key))) return toast('同じ名字の人がいます。下の名前の1文字を足してください');
     else if (near.length === 1 && confirm(`一覧の「${near[0]}」さんですか？\n（ちがう人なら「キャンセル」）`)) name = near[0];
     if (name !== st.me && joined.includes(name) && !confirm(`「${name}」さんは、もう登録されています。\nご本人なら「OK」を押してください。\n（ちがう人なら「キャンセル」を押して、${listed ? '自分の名前を選び直してください' : '下の名前の1文字を足してください'}）`)) return;
+    // 2026-12-26 本人：よどいこの登録がまだの人は抽選に参加できず、割り振れないので、登録しない
+    if (!await askYes('よどいこの登録は済んでいますか？', `${name}さんの名前で登録します。`)) { jn = { v: listed ? name : NEW, t: listed ? '' : name, no: true }; draw(); return; }
     try { takeBox(await api('join', [{ name, was: joining ? st.me : '' }])); } catch (err) { return why(err, '登録できませんでした。もう一度押してください'); }
     st.me = name; joining = false; jn = { v: '', t: '' }; save(); draw(); scrollTo(0, 0); toast(done && myGroup() ? `登録しました。${myGroup().id}グループです` : '登録しました');
   } else if (b.dataset.unjoin) {
@@ -471,7 +488,7 @@ $('#app').addEventListener('click', async (e) => {
     draw();
   } else if (b.id === 'split') {
     const left = done ? [] : st.groups.flatMap((g) => g.members).filter((x) => x && !joined.includes(x));
-    if (!confirm(done ? 'くじ引きで分け直しますか？\nみんなのグループが変わります。' : `今の${joined.length}人で分けますか？` + (left.length ? `\n\nまだ登録していない人（グループに入りません）：\n${left.join('、')}` : ''))) return;
+    if (!confirm(done ? 'くじ引きで組を作り直しますか？\nLINEで決めた今のグループはなくなり、みんなの組が変わります。' : `今の${joined.length}人で分けますか？` + (left.length ? `\n\nまだ登録していない人（グループに入りません）：\n${left.join('、')}` : ''))) return;
     try { await api('split'); } catch { return toast('分けられませんでした'); }
     cleanPlans(); save(); draw(); scrollTo(0, 0); toast('グループに分けました');
   } else if (b.id === 'autoseat') {
@@ -559,7 +576,7 @@ $('#app').addEventListener('click', async (e) => {
 $('#app').addEventListener('change', async (e) => {
   const t = e.target, d = t.dataset;
   if (t.id === 'jt') { jn.t = t.value; return; }
-  if (t.id === 'js') { jn.v = t.value; draw(); $(jn.v === NEW ? '#jt' : '#js')?.focus({ preventScroll: true }); return; }
+  if (t.id === 'js') { jn.v = t.value; jn.no = false; draw(); $(jn.v === NEW ? '#jt' : '#js')?.focus({ preventScroll: true }); return; }
   if (t.id === 'total') {
     const n = +t.value;
     if (n <= joined.length && !confirm(`もう${joined.length}人登録しているので、すぐにグループに分かれます。いいですか？`)) return draw();
