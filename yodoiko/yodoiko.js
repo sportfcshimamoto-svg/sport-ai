@@ -317,7 +317,7 @@ function viewWins() {
     </tbody></table>`;
   // 割り振りが伝えられたら、抽選する枠をいつでも見られる（「当選」を選んでいる間は、同じ枠が下に出るので隠す）
   const go = forUser() && result !== 'win' ? allotted(m) : [];
-  const todo = !forUser() || result === 'win' ? '' : `<div class="card"><h2>${Y.monthName(m)}に、あなたが抽選する枠</h2>${!st.plans[m]?.sent ? '<p>まだ決まっていません。担当が伝えると、ここに出ます。</p>' : go.length ? `<ul class="todo">${Y.datesOf(go).map((d) => `<li><b>${Y.md(d)}<small>（${Y.wd(d)}）</small></b><span>${go.filter((s) => s.date === d).map((s) => `<i>${Y.hm(s.s)}-${Y.hm(s.e)}</i>`).join('')}</span></li>`).join('')}</ul>` : '<p>この月は、あなたへの割り振りがありません。</p>'}</div>`;
+  const todo = !forUser() || result === 'win' ? '' : `<div class="card"><h2>${Y.monthName(m)}に、あなたが抽選する枠</h2>${!st.plans[m]?.sent ? '<p>まだ決まっていません。担当が伝えると、ここに出ます。</p>' : go.length ? `<ul class="todo">${Y.datesOf(go).map((d) => `<li><b>${Y.md(d)}<small>（${Y.wd(d)}）</small></b><span>${go.filter((s) => s.date === d).map((s) => `<i>${Y.hm(s.s)}-${Y.hm(s.e)}</i>`).join('')}</span></li>`).join('')}</ul><div class="btns"><a class="btn main" href="${Y.LOTTERY_URL}" target="_blank" rel="noopener">抽選ページをひらく</a></div>` : '<p>この月は、あなたへの割り振りがありません。</p>'}</div>`;
   if (forUser()) return monthBar(m) + me + todo + userCard() + mineCard;
   const ask = `<div class="card"><h2>報告をお願いするLINE</h2><pre><span id="ask">${esc(Y.askText(m, REPORT_URL()))}</span></pre>
     <div class="btns"><button class="btn line" data-line="ask">LINEで送る</button><button class="btn" data-copy="ask">文をコピー</button></div></div>`;
